@@ -12,6 +12,11 @@ var _knob: Vector2 = Vector2.ZERO
 func _ready() -> void:
 	custom_minimum_size = Vector2(RADIUS, RADIUS) * 2.0
 	size = custom_minimum_size
+	set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	offset_left = 40.0
+	offset_right = 40.0 + size.x
+	offset_top = -40.0 - custom_minimum_size.y
+	offset_bottom = -40.0
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 

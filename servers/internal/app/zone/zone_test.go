@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"kirito/servers/internal/domain/character"
@@ -233,35 +234,99 @@ func TestJoinLeaveContextCancelled(t *testing.T) {
 	}
 }
 
-func TestRegistryPick(t *testing.T) {
+func TestRegistryJoin(t *testing.T) {
 	r := NewRegistry([]world.MapDef{testMap}, testCfg)
+	ctx, cancel := context.WithCancel(context.Background())
+	r.Start(ctx)
+	t.Cleanup(func() { cancel(); r.Wait() })
 	if _, ok := r.Map(1); !ok {
 		t.Fatal("map 1 missing")
 	}
-	if _, err := r.Pick(42); !errors.Is(err, ErrUnknownMap) {
-		t.Errorf("unknown map err = %v", err)
+	ch := char("Player", world.Vec2{})
+	if _, _, err := r.Join(ctx, 42, 1, ch, &fakeOutbox{}); !errors.Is(err, ErrUnknownMap) {
+		t.Fatalf("unknown map: %v", err)
 	}
-	z1, _ := r.Pick(1)
-	_, _ = join(t, z1, 1, char("A", world.Vec2{}), &fakeOutbox{})
-	if again, _ := r.Pick(1); again != z1 {
-		t.Error("should keep filling the first zone while it has room")
+	for i, index := range []int{1, 1, 2, 2} {
+		z, _, err := r.Join(ctx, 1, SessionID(i+1), ch, &fakeOutbox{})
+		if err != nil || z.MapID() != 1 || z.Index() != index {
+			t.Fatalf("join %d: zone %v, err %v", i, z, err)
+		}
 	}
-	_, _ = join(t, z1, 2, char("B", world.Vec2{}), &fakeOutbox{})
-	z2, _ := r.Pick(1)
-	if z2 == z1 {
-		t.Error("full zone picked")
+	if _, _, err := r.Join(ctx, 1, 5, ch, &fakeOutbox{}); !errors.Is(err, ErrZoneFull) {
+		t.Fatalf("full map: %v", err)
 	}
-	_, _ = join(t, z2, 3, char("C", world.Vec2{}), &fakeOutbox{})
-	_, _ = join(t, z2, 4, char("D", world.Vec2{}), &fakeOutbox{})
-	if _, err := r.Pick(1); !errors.Is(err, ErrZoneFull) {
-		t.Errorf("full map err = %v", err)
-	}
-	if z1.MapID() != 1 || z1.Index() == z2.Index() {
-		t.Error("accessors wrong")
-	}
+}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	r.Start(ctx)
+func TestCancelledQueuedJoinDoesNotSpawn(t *testing.T) {
+	z := New(testMap, 1, testCfg)
+	ctx, cancel := context.WithCancel(t.Context())
+	out := &fakeOutbox{}
+	done := make(chan error, 1)
+	go func() {
+		_, err := z.Join(ctx, 1, char("Alpha", world.Vec2{}), out)
+		done <- err
+	}()
+	cmd := <-z.inbox
 	cancel()
-	r.Wait()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	cmd.apply(z)
+	if z.Population() != 0 || len(out.events) != 0 {
+		t.Fatal("cancelled join spawned an entity")
+	}
+}
+
+func TestLeaveWaitsForFullQueue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cfg := testCfg
+		cfg.InboxSize = 1
+		z := New(testMap, 1, cfg)
+		pos := world.Vec2{X: 20, Y: 30}
+		if _, err := join(t, z, 1, char("Alpha", pos), &fakeOutbox{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := z.Move(1, 1, world.Dir{}); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan leaveResult, 1)
+		go func() {
+			final, err := z.Leave(t.Context(), 1)
+			done <- leaveResult{pos: final, err: err}
+		}()
+		synctest.Wait()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go z.Run(ctx)
+		if r := <-done; r.err != nil || r.pos != pos || z.Population() != 0 {
+			t.Fatalf("leave with full queue: %+v, population %d", r, z.Population())
+		}
+	})
+}
+
+func TestRegistryRetriesLastSlotRace(t *testing.T) {
+	def := testMap
+	def.Capacity = 1
+	r := NewRegistry([]world.MapDef{def}, testCfg)
+	first, second := r.zones[def.ID][0], r.zones[def.ID][1]
+	ch := char("Player", world.Vec2{})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	go second.Run(ctx)
+	done := make(chan error, 1)
+	go func() {
+		z, _, err := r.Join(ctx, def.ID, 2, ch, &fakeOutbox{})
+		if err == nil && z != second {
+			err = errors.New("expected the second zone")
+		}
+		done <- err
+	}()
+	pending := <-first.inbox
+	if _, err := join(t, first, 1, ch, &fakeOutbox{}); err != nil {
+		t.Fatal(err)
+	}
+	pending.apply(first)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 }

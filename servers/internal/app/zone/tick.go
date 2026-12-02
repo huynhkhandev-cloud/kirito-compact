@@ -44,7 +44,7 @@ func (z *Zone) broadcastDelta() {
 		}
 	}
 	for _, sid := range slow {
-		z.remove(sid)
+		z.evict(sid)
 	}
 }
 
@@ -60,7 +60,7 @@ func (z *Zone) broadcastExcept(skip SessionID, ev Event) {
 		}
 	}
 	for _, sid := range slow {
-		z.remove(sid)
+		z.evict(sid)
 	}
 }
 

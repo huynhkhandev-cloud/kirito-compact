@@ -121,6 +121,47 @@ func TestEnterSameAccountTwiceRejected(t *testing.T) {
 	if _, err := svc.EnterWorld(ctx, 3, acc, 0, &sink{}); err != nil {
 		t.Errorf("re-enter after leave err = %v", err)
 	}
+	if err := svc.LeaveWorld(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.EnterWorld(ctx, 4, acc, 0, &sink{}); !errors.Is(err, ErrAlreadyOnline) {
+		t.Fatalf("stale leave released the current session: %v", err)
+	}
+}
+
+type dropOnDelta struct{ position chan world.Vec2 }
+
+func (out dropOnDelta) Send(ev zone.Event) bool {
+	if delta, ok := ev.(zone.Delta); ok {
+		out.position <- delta.Entities[0].Pos
+		return false
+	}
+	return true
+}
+
+func TestLeaveSavesEvictedCharacter(t *testing.T) {
+	svc, repo, acc := setup(t)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	out := dropOnDelta{position: make(chan world.Vec2, 1)}
+	p, err := svc.EnterWorld(ctx, 1, acc, 0, out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Move(p, 1, world.Dir{X: 127}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case last := <-out.position:
+		if err := svc.LeaveWorld(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		if saved := repo.saved[p.Character.ID]; saved != last || saved.X <= m1.Spawn.X {
+			t.Fatalf("saved %v, final position %v", saved, last)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
 }
 
 func TestLeaveReleasesAccountEvenWhenSaveFails(t *testing.T) {

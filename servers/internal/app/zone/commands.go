@@ -16,22 +16,30 @@ type joinResult struct {
 }
 
 type joinCmd struct {
-	sid   SessionID
-	char  character.Character
-	out   Outbox
-	reply chan<- joinResult
+	sid       SessionID
+	char      character.Character
+	out       Outbox
+	reply     chan<- joinResult
+	cancelled <-chan struct{}
 }
 
 func (c joinCmd) apply(z *Zone) {
+	result := joinResult{id: z.nextID + 1}
 	if _, ok := z.entities[c.sid]; ok {
-		c.reply <- joinResult{err: ErrBusy}
+		result = joinResult{err: ErrBusy}
+	} else if len(z.entities) >= z.def.Capacity {
+		result = joinResult{err: ErrZoneFull}
+	}
+	// The caller must accept ownership before the actor creates the entity.
+	select {
+	case c.reply <- result:
+	case <-c.cancelled:
 		return
 	}
-	if len(z.entities) >= z.def.Capacity {
-		c.reply <- joinResult{err: ErrZoneFull}
+	if result.err != nil {
 		return
 	}
-	z.nextID++
+	z.nextID = result.id
 	pos := c.char.Pos
 	if c.char.MapID != z.def.ID || !z.def.Contains(pos) {
 		pos = z.def.Spawn
@@ -45,14 +53,13 @@ func (c joinCmd) apply(z *Zone) {
 	z.entities[c.sid] = e
 	z.order = append(z.order, c.sid)
 	z.pop.Store(int32(len(z.entities)))
-	c.reply <- joinResult{id: e.view.ID}
 
 	if !c.out.Send(Snapshot{
 		MapID: z.def.ID, Zone: z.index, SelfID: e.view.ID,
 		Width: z.def.Width, Height: z.def.Height,
 		Entities: append(others, e.view), Tick: z.tick,
 	}) {
-		z.remove(c.sid)
+		z.evict(c.sid)
 		return
 	}
 	z.broadcastExcept(c.sid, Spawned{Entity: e.view})
@@ -71,6 +78,11 @@ type leaveCmd struct {
 func (c leaveCmd) apply(z *Zone) {
 	e, ok := z.entities[c.sid]
 	if !ok {
+		if pos, evicted := z.evicted[c.sid]; evicted {
+			delete(z.evicted, c.sid)
+			c.reply <- leaveResult{pos: pos}
+			return
+		}
 		c.reply <- leaveResult{err: ErrNotInZone}
 		return
 	}
@@ -93,6 +105,14 @@ func (c moveCmd) apply(z *Zone) {
 	e.lastSeq = c.seq
 	e.dirty = true // the next delta must acknowledge this input, even if it stops movement
 	z.entities[c.sid] = e
+}
+
+// Keep the last position until the disconnected session collects it with Leave.
+func (z *Zone) evict(sid SessionID) {
+	if e, ok := z.entities[sid]; ok {
+		z.evicted[sid] = e.view.Pos
+		z.remove(sid)
+	}
 }
 
 // remove deletes a session and tells everyone else it left.

@@ -26,4 +26,5 @@ Argon2id password hashing with bounded memory, rate-limited auth, hashed session
 
 - [docs/development.md](docs/development.md): setup, commands, testing, exports
 - [docs/tech-stack.md](docs/tech-stack.md): technology choices and pinned versions
-- [docs/plans/](docs/plans/): implementation plans
+- [docs/game-design/](docs/game-design/README.md): game design for the full feature set (world, combat, items, quests, social, companions, live-ops)
+- [docs/plans/](docs/plans/): implementation plans, including the [feature roadmap](docs/plans/2026-12-02-feature-roadmap.md) for milestones 1–8

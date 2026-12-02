@@ -11,7 +11,10 @@ var _password: LineEdit
 var _character: LineEdit
 var _race: OptionButton
 var _status: Label
-var _buttons: Array[Button] = []
+var _login: Button
+var _register: Button
+var _authenticated: bool = false
+var _connecting: bool = false
 
 
 func _ready() -> void:
@@ -58,8 +61,8 @@ func _build_ui() -> void:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	box.add_child(row)
-	_buttons.append(_button(row, "Log in", _on_login_pressed))
-	_buttons.append(_button(row, "Register", _on_register_pressed))
+	_login = _button(row, "Log in", _on_login_pressed)
+	_register = _button(row, "Register", _on_register_pressed)
 
 	_status = Label.new()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -87,6 +90,10 @@ func _button(parent: Container, text: String, handler: Callable) -> Button:
 
 
 func _on_login_pressed() -> void:
+	if _authenticated:
+		_set_busy(true, "Entering world...")
+		Net.send_enter_world()
+		return
 	if not _validate(false):
 		return
 	if await _ensure_connected():
@@ -94,6 +101,10 @@ func _on_login_pressed() -> void:
 
 
 func _on_register_pressed() -> void:
+	if _authenticated:
+		_set_busy(true, "Signing out...")
+		Net.close()
+		return
 	if not _validate(true):
 		return
 	if await _ensure_connected():
@@ -113,24 +124,27 @@ func _validate(registering: bool) -> bool:
 
 
 func _ensure_connected() -> bool:
-	if Net.is_open():
+	var url: String = _server.text.strip_edges()
+	if Net.is_open_for(url):
 		_set_busy(true, "Signing in...")
 		return true
-	var url: String = _server.text.strip_edges()
 	AppConfig.save_server_url(url)
 	_set_busy(true, "Connecting to %s ..." % url)
 	if Net.connect_to_server(url) != OK:
 		return _fail("Invalid server address")
+	_connecting = true
 	var timer: SceneTreeTimer = get_tree().create_timer(CONNECT_TIMEOUT_S)
-	while not Net.is_open() and timer.time_left > 0.0:
+	while Net.is_connecting() and timer.time_left > 0.0:
 		await get_tree().process_frame
-	if not Net.is_open():
+	_connecting = false
+	if not Net.is_open_for(url):
 		Net.close()
 		return _fail("Could not reach the server")
 	return true
 
 
 func _on_auth_succeeded(character_name: String) -> void:
+	_authenticated = true
 	_set_busy(true, "Welcome, %s. Entering world..." % character_name)
 	Net.send_enter_world()
 
@@ -149,7 +163,9 @@ func _on_server_error(_code: int, detail: String) -> void:
 
 
 func _on_disconnected(reason: String) -> void:
-	_fail("Disconnected: %s" % reason)
+	_authenticated = false
+	if not _connecting:
+		_fail("Disconnected: %s" % reason)
 
 
 func _fail(message: String) -> bool:
@@ -159,5 +175,13 @@ func _fail(message: String) -> bool:
 
 func _set_busy(busy: bool, message: String) -> void:
 	_status.text = message
-	for b: Button in _buttons:
-		b.disabled = busy
+	_login.text = "Enter world" if _authenticated else "Log in"
+	_register.text = "Sign out" if _authenticated else "Register"
+	_login.disabled = busy
+	_register.disabled = busy
+	var editable: bool = not busy and not _authenticated
+	_server.editable = editable and not OS.has_feature("web")
+	_username.editable = editable
+	_password.editable = editable
+	_character.editable = editable
+	_race.disabled = not editable

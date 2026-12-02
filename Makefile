@@ -37,7 +37,7 @@ ps: ## Show containers with memory usage
 	$(COMPOSE) ps
 	docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
 
-images: ## Build tool images (tools, godot)
+images: .env ## Build tool images (tools, godot)
 	$(COMPOSE) --profile tools build tools godot
 
 ## ---- codegen ----

@@ -9,8 +9,13 @@ var _points: PackedVector2Array = PackedVector2Array()
 
 
 func push(time_ms: int, pos: Vector2) -> void:
-	if not _times.is_empty() and time_ms <= _times[_times.size() - 1]:
-		return
+	if not _times.is_empty():
+		var last: int = _times.size() - 1
+		if time_ms == _times[last]:
+			_points[last] = pos
+			return
+		if time_ms < _times[last]:
+			return
 	_times.append(time_ms)
 	_points.append(pos)
 	if _times.size() > MAX_SAMPLES:

@@ -83,7 +83,6 @@ func _attach_camera(target: Node2D) -> void:
 	cam.limit_right = _map_size.x
 	cam.limit_bottom = _map_size.y
 	target.add_child(cam)
-	cam.make_current()
 
 
 func _build_hud() -> void:
@@ -95,8 +94,6 @@ func _build_hud() -> void:
 	hud.add_child(_stats)
 	if DisplayServer.is_touchscreen_available():
 		var stick: TouchJoystick = TouchJoystick.new()
-		stick.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-		stick.position = Vector2(40, get_viewport_rect().size.y - 200.0)
 		hud.add_child(stick)
 		if _local != null:
 			_local.touch_input = stick.value

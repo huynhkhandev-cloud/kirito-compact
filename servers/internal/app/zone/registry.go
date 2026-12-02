@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 
+	"kirito/servers/internal/domain/character"
 	"kirito/servers/internal/domain/world"
 )
 
@@ -48,17 +49,25 @@ func (r *Registry) Map(id uint16) (world.MapDef, bool) {
 	return d, ok
 }
 
-// Pick returns the first zone of a map that still has room. Filling zones in
-// order keeps players together, which matters more than spreading load.
-func (r *Registry) Pick(mapID uint16) (*Zone, error) {
+// Join places the session in the first available zone. The actor has the
+// final say on capacity because concurrent arrivals can observe the same slot.
+func (r *Registry) Join(ctx context.Context, mapID uint16, sid SessionID, ch character.Character, out Outbox) (*Zone, EntityID, error) {
 	zs, ok := r.zones[mapID]
 	if !ok {
-		return nil, ErrUnknownMap
+		return nil, 0, ErrUnknownMap
 	}
 	for _, z := range zs {
-		if z.HasRoom() {
-			return z, nil
+		if !z.HasRoom() {
+			continue
 		}
+		id, err := z.Join(ctx, sid, ch, out)
+		if errors.Is(err, ErrZoneFull) {
+			continue
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		return z, id, nil
 	}
-	return nil, ErrZoneFull
+	return nil, 0, ErrZoneFull
 }

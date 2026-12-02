@@ -46,6 +46,7 @@ type Zone struct {
 	inbox    chan command
 	done     chan struct{}
 	entities map[SessionID]entity
+	evicted  map[SessionID]world.Vec2
 	order    []SessionID // join order, for deterministic broadcasts
 	nextID   EntityID
 	tick     uint32
@@ -62,6 +63,7 @@ func New(def world.MapDef, index int, cfg Config) *Zone {
 		inbox:    make(chan command, cfg.InboxSize),
 		done:     make(chan struct{}),
 		entities: make(map[SessionID]entity, def.Capacity),
+		evicted:  make(map[SessionID]world.Vec2),
 	}
 }
 
@@ -96,8 +98,11 @@ func (z *Zone) Run(ctx context.Context) {
 
 // Join adds a character and returns its entity id. The joiner receives a Snapshot.
 func (z *Zone) Join(ctx context.Context, sid SessionID, c character.Character, out Outbox) (EntityID, error) {
-	reply := make(chan joinResult, 1)
-	if err := z.submit(joinCmd{sid: sid, char: c, out: out, reply: reply}); err != nil {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	reply := make(chan joinResult)
+	if err := z.submit(joinCmd{sid: sid, char: c, out: out, reply: reply, cancelled: ctx.Done()}); err != nil {
 		return 0, err
 	}
 	select {
@@ -112,15 +117,22 @@ func (z *Zone) Join(ctx context.Context, sid SessionID, c character.Character, o
 
 // Leave removes a session and returns its last position.
 func (z *Zone) Leave(ctx context.Context, sid SessionID) (world.Vec2, error) {
-	reply := make(chan leaveResult, 1)
-	if err := z.submit(leaveCmd{sid: sid, reply: reply}); err != nil {
+	if err := ctx.Err(); err != nil {
 		return world.Vec2{}, err
+	}
+	reply := make(chan leaveResult, 1)
+	// A full movement queue must not discard a disconnect. Once admitted,
+	// collect the result even if the caller's deadline expires in the meantime.
+	select {
+	case z.inbox <- leaveCmd{sid: sid, reply: reply}:
+	case <-ctx.Done():
+		return world.Vec2{}, ctx.Err()
+	case <-z.done:
+		return world.Vec2{}, ErrStopped
 	}
 	select {
 	case r := <-reply:
 		return r.pos, r.err
-	case <-ctx.Done():
-		return world.Vec2{}, ctx.Err()
 	case <-z.done:
 		return world.Vec2{}, ErrStopped
 	}

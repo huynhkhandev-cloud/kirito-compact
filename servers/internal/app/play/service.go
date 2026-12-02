@@ -38,39 +38,41 @@ type Service struct {
 	startMap uint16
 
 	mu     sync.Mutex
-	online map[uuid.UUID]struct{} // accounts with a character in the world
+	online map[uuid.UUID]zone.SessionID
 }
 
 // NewService builds the service.
 func NewService(repo CharacterRepo, zones *zone.Registry, startMap uint16) *Service {
-	return &Service{repo: repo, zones: zones, startMap: startMap, online: map[uuid.UUID]struct{}{}}
+	return &Service{repo: repo, zones: zones, startMap: startMap, online: make(map[uuid.UUID]zone.SessionID)}
 }
 
 // claim marks the account online; it fails if another session already holds it.
-func (s *Service) claim(accountID uuid.UUID) error {
+func (s *Service) claim(accountID uuid.UUID, sid zone.SessionID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, taken := s.online[accountID]; taken {
 		return ErrAlreadyOnline
 	}
-	s.online[accountID] = struct{}{}
+	s.online[accountID] = sid
 	return nil
 }
 
-func (s *Service) release(accountID uuid.UUID) {
+func (s *Service) release(accountID uuid.UUID, sid zone.SessionID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.online, accountID)
+	if s.online[accountID] == sid {
+		delete(s.online, accountID)
+	}
 }
 
 // EnterWorld places the account's character into a zone. mapID 0 means "last saved map".
 func (s *Service) EnterWorld(ctx context.Context, sid zone.SessionID, accountID uuid.UUID, mapID uint16, out zone.Outbox) (Presence, error) {
-	if err := s.claim(accountID); err != nil {
+	if err := s.claim(accountID, sid); err != nil {
 		return Presence{}, err
 	}
 	p, err := s.enter(ctx, sid, accountID, mapID, out)
 	if err != nil {
-		s.release(accountID)
+		s.release(accountID, sid)
 	}
 	return p, err
 }
@@ -87,11 +89,7 @@ func (s *Service) enter(ctx context.Context, sid zone.SessionID, accountID uuid.
 	if _, ok := s.zones.Map(target); !ok {
 		target = s.startMap
 	}
-	z, err := s.zones.Pick(target)
-	if err != nil {
-		return Presence{}, err
-	}
-	id, err := z.Join(ctx, sid, ch, out)
+	z, id, err := s.zones.Join(ctx, target, sid, ch, out)
 	if err != nil {
 		return Presence{}, err
 	}
@@ -104,14 +102,15 @@ func (s *Service) Move(p Presence, inputSeq uint32, dir world.Dir) error {
 }
 
 // LeaveWorld removes the character from its zone and saves its location.
-// If the zone already dropped the session (slow consumer), nothing is saved.
-// The account is released in every case so the player can enter again.
 func (s *Service) LeaveWorld(ctx context.Context, p Presence) error {
-	defer s.release(p.Character.AccountID)
-	pos, err := p.Zone.Leave(ctx, p.Session)
+	// Zone removal must finish even if the transport has already closed.
+	// The caller's deadline still bounds the database write.
+	pos, err := p.Zone.Leave(context.WithoutCancel(ctx), p.Session)
 	if errors.Is(err, zone.ErrNotInZone) {
+		// Another leave collected the position and owns the final save.
 		return nil
 	}
+	defer s.release(p.Character.AccountID, p.Session)
 	if err != nil {
 		return fmt.Errorf("leave zone: %w", err)
 	}

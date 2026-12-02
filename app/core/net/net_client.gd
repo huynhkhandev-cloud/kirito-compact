@@ -19,13 +19,16 @@ const INBOUND_BUFFER: int = 1 << 16
 var _peer: WebSocketPeer = WebSocketPeer.new()
 var _last_state: WebSocketPeer.State = WebSocketPeer.STATE_CLOSED
 var _seq: int = 0
+var _server_url: String = ""
 
 
 func connect_to_server(url: String) -> Error:
 	close()
 	_peer = WebSocketPeer.new()
+	_last_state = WebSocketPeer.STATE_CLOSED
 	_peer.inbound_buffer_size = INBOUND_BUFFER
 	_seq = 0
+	_server_url = url
 	var err: Error = _peer.connect_to_url(url)
 	if err == OK:
 		_last_state = WebSocketPeer.STATE_CONNECTING
@@ -39,6 +42,14 @@ func close() -> void:
 
 func is_open() -> bool:
 	return _peer.get_ready_state() == WebSocketPeer.STATE_OPEN
+
+
+func is_open_for(url: String) -> bool:
+	return is_open() and _server_url == url
+
+
+func is_connecting() -> bool:
+	return _peer.get_ready_state() == WebSocketPeer.STATE_CONNECTING
 
 
 func _process(_delta: float) -> void:

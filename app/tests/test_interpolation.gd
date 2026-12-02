@@ -22,3 +22,12 @@ func test_bounded_size() -> void:
 	for i: int in range(InterpolationBuffer.MAX_SAMPLES + 10):
 		b.push(i, Vector2(i, 0))
 	assert_eq(b.sample(0), Vector2(10, 0), "oldest samples dropped")
+
+
+func test_last_packet_in_same_millisecond_wins() -> void:
+	var b: InterpolationBuffer = InterpolationBuffer.new()
+	b.push(100, Vector2.ZERO)
+	b.push(200, Vector2(30, 30))
+	b.push(200, Vector2(50, 30))
+	assert_eq(b.sample(150), Vector2(25, 15), "interpolates towards latest update")
+	assert_eq(b.sample(500), Vector2(50, 30), "resting position")

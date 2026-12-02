@@ -8,6 +8,7 @@ const SNAP_DISTANCE: float = 48.0
 const VISUAL_SMOOTHING: float = 20.0
 ## Minimum gap between MoveInput messages (server allows 60 msgs/s per connection).
 const SEND_INTERVAL_MS: int = 50
+const RETRY_INTERVAL_MS: int = 250
 
 var map_size: Vector2i = Vector2i.ZERO
 ## Optional extra input source (virtual joystick); returns a -1..1 vector.
@@ -46,16 +47,20 @@ func _read_input() -> void:
 	_flush_input()
 
 
-## Sends the current direction if it changed, at most once per SEND_INTERVAL_MS.
-## A change made inside the interval is sent as soon as the interval ends.
+## A rejected or unsent intent keeps its sequence until the server acknowledges
+## it or the player changes direction. This includes the final stop.
 func _flush_input() -> void:
 	var now: int = Time.get_ticks_msec()
-	if _dir == _sent_dir or now - _last_send_ms < SEND_INTERVAL_MS:
+	var elapsed: int = now - _last_send_ms
+	if _dir != _sent_dir:
+		if elapsed < SEND_INTERVAL_MS:
+			return
+		_sent_dir = _dir
+		_input_seq += 1
+	elif _acked_seq >= _input_seq or elapsed < RETRY_INTERVAL_MS:
 		return
-	_sent_dir = _dir
 	_last_send_ms = now
-	_input_seq += 1
-	Net.send_move(_input_seq, _dir)
+	Net.send_move(_input_seq, _sent_dir)
 
 
 ## Called with every server update of this entity.
