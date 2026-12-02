@@ -7,8 +7,8 @@
 The first message after connecting becomes `Hello{client_version, platform, content_hash, locale}`. M0's `Register`/`Login` stay as the next step.
 
 - If the server's `min_client_version` is higher, it replies `UpdateRequired{store_url}` and closes the connection.
-- If `content_hash` differs, the client downloads display data (`/content/<hash>.json.gz`, served by nginx and cached forever) before login.
-  Gameplay values stay server-only. The client gets names, icons and descriptions only.
+- If `content_hash` differs, the client downloads display data (`/content/<hash>.json.gz`, served by the gameserver in M3 with an immutable cache entry) before login.
+  Gameplay values stay server-only. The client gets localized display data and the portal graph. It checks the bundle hash before using the download. [M3 content handshake](../plans/2026-12-02-m3-the-path.md#66-content-handshake-d13)
 - **Maintenance mode:** a config flag rejects new logins with `MAINTENANCE{until}` and sends a 5-minute countdown to online players. Graceful shutdown (already in M0) saves everyone.
 
 ## 2. Daily login and achievements
@@ -29,9 +29,11 @@ The first message after connecting becomes `Hello{client_version, platform, cont
 | Boss hunter (weekly) | World-boss damage | Live during the week | `rank:boss:<iso-week>` |
 | Tournament | Hall of fame | After each tournament | Postgres |
 
-- The refresh job reads Postgres (`ORDER BY power DESC LIMIT 1000`, which uses the index from [02](02-characters-and-progression.md)) and replaces the ZSET atomically (`RENAME`).
+- For the Power board, the proposed refresh assigns positions in PostgreSQL using `ORDER BY power DESC, id ASC`. Store the top 1,000 in a fresh Redis ZSET with the **position** as its score, then publish the completed generation. The client reads it in ascending position order. This keeps tie order stable and avoids rounding an int64 Power value when converting it to a Redis score. Redis documents exact integer scores through 2⁵³. [Redis ZADD score precision](https://redis.io/docs/latest/commands/zadd/)
 - The client asks for one page at a time: `RankingPage{board, page}`, 50 rows, plus the asker's own position.
-- Weekly rewards for the top 100 are sent by system mail on Monday 00:05.
+- Freeze the previous ISO week on Monday at 00:00 UTC+7 and mail the top 100 at 00:05 UTC+7. [M8a weekly rewards](../plans/2026-12-02-m8-live-service.md#31-m8a)
+
+Include the generation and refresh time in a page response. If page two belongs to a newer generation, restart pagination at page one so a player cannot appear twice. For an exact personal placement outside the cached 1,000, retain the character's ordinal from the same SQL snapshot. Freeze the weekly standings at the reset boundary and use the frozen list for payout. A reward receipt keyed by board, week and recipient makes a retried mail job safe. Test equal scores either side of places 50, 100 and 1,000.
 
 ## 4. Gift codes
 
@@ -85,10 +87,14 @@ Any mismatch raises an alert.
 - **Backups:** a daily `pg_dump` from a compose `backup` profile to a mounted volume, keeping 7 days of copies. Point-in-time recovery is a later ops plan.
 - **Dashboards:** a later ops plan; the metrics above are its input.
 
+Proposed zone instrumentation records tick duration in seconds and separates queueing delay from simulation time. Put histogram boundaries around the roadmap budgets of 0.001 s and 0.002 s. Track rejected movement and consumer evictions as counters. Use bounded labels such as command class and outcome. Keep character IDs, chat text and operation IDs out of metric labels. Each distinct label set creates another time series with a storage and memory cost. [Prometheus instrumentation guidance](https://prometheus.io/docs/practices/instrumentation/)
+
+For an M8 restore drill, restore a backup into a disposable database, run the ledger reconciliation and compare a sampled inventory, outstanding mail attachment and weekly reward receipt with the backup snapshot. Record the backup age and elapsed restore time. These are separate measurements of possible progress loss and time to recovery.
+
 ## 8. Account and player safety
 
 - Change password (requires the current password, revokes other sessions) and a session list with "log out everywhere".
-- Account deletion request: soft-delete for 14 days, then hard delete of personal data. Ledger rows keep an anonymized ID.
+- Account deletion has a 14-day cancellation window. The M8b schema retains character IDs in the ledger. Before calling those IDs anonymous, decide how to handle references in reports, mail, leaderboards and restored backups. [M8b deletion checklist](../plans/2026-12-02-decision-checklist.md#m8-endgame-and-operations)
 - Optional email binding for account recovery (later; needs an email provider and verification flow).
 - Chat safety and reporting ([06](06-social.md)). A play-time reminder each hour on mobile (store-friendly).
 

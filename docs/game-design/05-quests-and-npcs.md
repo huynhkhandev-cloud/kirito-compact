@@ -41,15 +41,17 @@ The loader checks that every reference exists, the chain has no cycles, and ever
 |---|---|---|---|
 | 0 | — | Race village | Movement, basic attack, first skill, training a stat, using a Vital Seed |
 | 1 | Novice II | Verdant Isles | Equipment, shops, the hub town, zones, Warp Stones |
-| 2 | Novice III | Verdant Isles | Party play, the first field boss, the Seed Tree at home |
+| 2 | Novice III | Verdant Isles | Solo field champion and first Skill Book. Dialogue previews parties (M4) and the Seed Tree (M7) |
 | 3 | Adept I | Verdant Isles | Skill books and levels; the realm boss opens the Ember Wastes |
-| 4 | Adept III | Ember Wastes | Clans, Refine, trading |
+| 4 | Adept III | Ember Wastes | Clans and trading. The Refine tutorial arrives as an M8a side quest |
 | 5 | Vanguard I | Ember Wastes | The race Awakening trial |
 | 6 | Vanguard II | Azure Peaks | Apprentice quest: recruit and train a companion |
 | 7 | Master I | Azure Peaks | Star Relics and the Oracle |
-| 8 | Master III | Hollow Moon | Endgame bosses, Primal Fury tiers |
+| 8 | Master III | Hollow Moon | Endgame bosses. Primal Fury tiers already unlock by rank from M6 |
 
 The story is original. Writers keep each step short: one or two lines of dialogue on mobile.
+
+**Chapter 0 playtest script.** Give the player a visible destination, then let them select a practice target, land one basic attack and open the training panel. Grant or earn enough Potential for the next purchase before asking them to spend it. Offer a Vital Seed when the character has missing HP so the recovery is visible. Close the tracker mid-step, reconnect and ask the player to find their next action unaided. Record the step where they stopped and the exact hint they used. Xbox's objective-clarity guideline recommends interactive practice and a way to revisit instructions. [Xbox Accessibility Guideline 109](https://learn.microsoft.com/en-us/xbox/accessibility/xbox-accessibility-guidelines/109)
 
 ## 4. Dialogue
 
@@ -70,6 +72,8 @@ Dialogue is a tree of nodes. The server runs it, so the client cannot skip condi
 - The server sends only the options whose conditions pass: `Dialog{npc, node, text_key, options[]}`. The client answers with an option index.
 - Conditions and actions are a small fixed set (`quest_available`, `has_item:<id>`, `rank>=X`, `open_shop`, `accept_quest`, `turn_in`, `warp`, `storage`). Each is a named Go function, not a scripting language.
 - The NPC range check (96 px) runs again on every option.
+
+Inkle's dialogue examples make choices depend on previously visited nodes. For Kirito, base the Elder's menu on durable quest state. Before acceptance, offer the quest. While it is active, show the current objective. When ready, offer turn-in. After reward collection, show the completion line. Include all four states in the writer's preview in Vietnamese and English. Bind an option index to the menu revision the player saw. If a reward or inventory change invalidates that revision, return the refreshed menu so an old tap cannot select a different action. [Inkle tutorial on conditional content](https://www.inklestudios.com/ink/web-tutorial/)
 
 ## 5. Daily tasks
 
@@ -94,6 +98,7 @@ NPC dialogue (accept, turn in, deliver)  ─────────────
 - `app/quest.Service` keeps a `Progress` for each **online** character in memory, guarded by a per-character mutex.
 - **Step completion, accept and turn-in** are written immediately in one transaction, together with rewards and the ledger.
 - **Counters** (kill 4/10) are flushed every 30 s and on leave; losing up to 30 s of counters in a crash is accepted.
+- A turn-in receipt identifies the character, quest and completion instance. Store the receipt, rewards and state transition in one transaction. A second tap or reconnect returns the same result. Give a repeatable daily task its own instance ID so tomorrow's completion can earn a new reward. A periodic counter flush must check the active step revision before writing.
 - Zones emit only the gameplay events that quests listen for. Each online character has an `interests` set (mob and map IDs from active steps), so the zone filters events before sending.
 - The domain function `quest.Apply(progress, event) (progress, []Effect)` is pure, so the rules are fully unit-tested.
 
@@ -134,5 +139,4 @@ CREATE TABLE daily_tasks (
 
 ## 9. Open questions
 
-- Should NPCs offer voiced or animated cutscenes? Proposal: no, use text with portrait sprites only (asset budget).
-- Should daily tasks reset at local midnight or server midnight? Proposal: server midnight UTC+7 (the main market).
+M3 uses text and portraits with Vietnamese and English strings. M5 uses fixed UTC+7 for the daily reset. Revisit cutscenes only if the content budget changes. [Decision checklist](../plans/2026-12-02-decision-checklist.md#m3-quests-and-travel)

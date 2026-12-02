@@ -3,6 +3,7 @@
 > Status: Draft v1 (2026-12-02)
 > Scope: the full feature set of a classic 2D side-view martial-arts MMORPG, rebuilt as an original game.
 > Roadmap: [../plans/2026-12-02-feature-roadmap.md](../plans/2026-12-02-feature-roadmap.md)
+> Decision checklist: [remaining questions by milestone](../plans/2026-12-02-decision-checklist.md)
 > Architecture baseline: [../plans/2026-12-02-codebase-scaffold.md](../plans/2026-12-02-codebase-scaffold.md)
 
 ## 1. What we are building
@@ -55,6 +56,8 @@ Every new content name goes through review. If it reminds a reviewer of a specif
 
 ## 4. Document map
 
+The playable baseline has registration, login, movement and one Starter Village map with three zones of 20 places each. The eight chapters below describe proposed milestones. A JSON or SQL example in a chapter is an authoring sketch until its loader or migration exists in the repository. Check the [shipped map](../../data/maps.json), [wire messages](../../proto/kirito/v1/protocol.proto) and [milestone acceptance scenarios](../plans/2026-12-02-feature-roadmap.md#4-milestones) when estimating a change.
+
 | # | Document | Covers |
 |---|---|---|
 | 01 | [World and maps](01-world-and-maps.md) | Realms, maps, zones, portals, Warp Stones, NPC placement, home |
@@ -76,9 +79,13 @@ These rules extend the Milestone 0 architecture. They apply to every document ab
 - **Content as data.** Each content type has a JSON file and a Go loader that validates on startup (unknown IDs, broken references and bad ranges stop the server).
   The client gets display data (names, icons, descriptions) from the same files, exported at build time.
 - **Economy safety.** Every change to Gold, Gems or items runs in one DB transaction and writes a row to `ledger` (who, what, delta, reason, ref). Item instances are never duplicated; trades move rows.
-- **Protocol growth.** New messages are added to `ClientMessage`/`ServerMessage` oneofs in reserved field ranges (see the roadmap §3). Fields are never renumbered.
+- **Protocol growth.** New messages are added to `ClientMessage`/`ServerMessage` oneofs in the planned field ranges (see the roadmap §3). Fields are never renumbered.
 - **Rate limits.** Per-session token buckets per intent class (combat 20/s, economy 5/s, chat 1/s with burst 3).
 - **Localization.** Player-facing strings live in `data/i18n/<lang>.json`. Launch languages: Vietnamese and English.
+
+### First-session playtest for M3
+
+Give a new player one objective in their chosen language. Ask them to leave the village, find the indicated enemy, buy their first affordable stat upgrade and return to the quest giver. Let them close the tracker and resume after reconnecting. Record where they needed help, the last objective they saw and whether they could explain what changed after training. Run the same route on touch and keyboard. This tests the join between navigation, combat, progression and dialogue. Microsoft's objective-clarity guidance motivates letting the player perform the action and revisit the instruction. [Xbox Accessibility Guideline 109](https://learn.microsoft.com/en-us/xbox/accessibility/xbox-accessibility-guidelines/109)
 
 ## 6. Out of scope for this design version
 

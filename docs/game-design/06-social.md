@@ -13,7 +13,7 @@
 | Whisper | One player by name | 1 msg / s | Blocked if the receiver has blocked the sender |
 | System | Server → players | — | Announcements, rare drops, +8 Refine, boss spawns |
 
-- Messages are 1–120 characters of UTF-8 text. Control characters and zero-width characters are stripped. The text is rendered as plain text only (no rich-text injection in Godot `RichTextLabel`).
+- For the M4 draft, count 1–120 user-visible characters as extended grapheme clusters and enforce the transport's byte limit independently. A Vietnamese vowel written with combining marks occupies one visible character. Preserve joiners in valid emoji sequences, reject line and control characters disallowed in single-line chat, and render accepted text as plain text. Test both `ế` and the sequence `U+0065 U+0302 U+0301` at the 120-character boundary. [Unicode Standard Annex 29](https://www.unicode.org/reports/tr29/)
 - **Filter:** a word list per language (`data/i18n/chat_filter_<lang>.txt`) masks banned words. Links and phone numbers are masked for players under Adept rank (anti-scam).
 - **Report and block:** any message can be reported. The last 50 lines around it are attached to the report for moderators ([08](08-liveops-and-meta.md)). Blocking hides whispers and bubbles from that player.
 - **Fan-out:**
@@ -21,6 +21,8 @@
   - World, clan and whisper chat use an in-process `chat.Hub` with per-channel subscriber lists.
   - With more than one server process later, the hub moves to Redis Pub/Sub. The interface stays the same.
 - Chat is not stored long term. Reported context is kept 30 days; whispers are not logged otherwise (privacy).
+
+For a report, resolve the message reference on the server and attach only context from the conversation the reporter could see. For example, reporting a zone message must never attach a nearby player's private whisper. Apply the receiver's block list before rendering a bubble or delivering a whisper. If the planned Redis fan-out loses a subscription, refresh presence and inbox state on reconnect. Mail attachments and claim receipts remain in PostgreSQL. Redis documents at-most-once Pub/Sub delivery, so a subscriber can miss a notification permanently. [Redis Pub/Sub delivery semantics](https://redis.io/docs/latest/develop/pubsub/)
 
 ## 2. Friends
 
@@ -41,11 +43,13 @@ CREATE TABLE friendships (
 ## 3. Party
 
 - Up to 5 players. The leader invites; a player in a party cannot join another one.
-- **Shared gains:** when a party member lands a hit, every member in the same zone within 1200 px gets `gain × share‰`.
+- **Shared gains:** when a party member lands a hit, each living member within 1200 px of the attacker in the same zone gets `floor(gain × share / 1000)`.
   `share` goes from 1000‰ (solo) to 700‰ each with 5 members. The total grows with party size, so grouping is rewarded.
 - **Loot:** the drop owner is the party. Rules: free-for-all (default) or round-robin for rare and higher items.
 - The party HUD shows each member's HP/EP bars, map and zone. Leader tools: kick, promote, and "summon to my zone" (members confirm).
 - Parties live in memory only (`app/party`) and break up when the last member logs out. Membership survives map transfers.
+
+**Party-share fixture.** With five eligible members, a base gain of 100 and the 700‰ share yield 70 base Power per member, 350 in total. Apply race-specific Potential modifiers after this calculation. For a member crossing a portal on the award tick, evaluate membership, distance and zone from the same server snapshot. In the three-member bot test, give the party one qualifying kill, move one member beyond 1200 px and repeat. Record the eligible set for each kill. For 1–5 eligible members the rates are 1000, 900, 820, 760 and 700‰. With a base gain of 100, three eligible members get 82 each. If the third is out of range, the other two get 90 each. [M4 party decisions](../plans/2026-12-02-m4-together.md#3-decisions-made-in-this-plan)
 
 ## 4. Mail
 
@@ -124,5 +128,4 @@ Friends, party, clan and whisper all need to know "who is online, and where". `a
 
 ## 9. Open questions
 
-- Should the World chat fee be Gold or a consumable "Megaphone" item? Proposal: Gold at launch.
-- Should there be clan alliances? Proposal: no in v1.
+M4 charges 100 Gold for world chat. M5 leaves clan alliances outside v1 scope. [Decision checklist](../plans/2026-12-02-decision-checklist.md#recorded-plan-decisions)

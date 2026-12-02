@@ -35,6 +35,8 @@ The Apprentice is an AI fighter that follows the player and grows on its own. It
 - It does not count against zone capacity. It is excluded from PvP targeting unless its owner is attackable.
 - If it is downed, it returns after 60 s; no item cost.
 
+**Companion handoff.** Persist the selected mode and the downed-until time across a portal or reconnect. Rebuild the local entity ID on arrival, clear the previous zone's target, then reacquire a legal target under the selected mode. An acceptance run sends a Guard Apprentice through a portal while its attacker stays behind. The old attacker must receive no further companion hits. If the owner has selected Rest, arriving in the new zone keeps the companion at home.
+
 ```sql
 CREATE TABLE apprentices (
   character_id uuid PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
@@ -87,6 +89,8 @@ CREATE TABLE apprentices (
 
 **Scheduler:** `app/events.Scheduler` (a single goroutine with a timer heap) sends `SpawnBoss` commands to zones. Schedules use the server time zone from config.
 
+**Encounter example.** A 10,000 HP boss goes from 7,200 HP to 2,900 in one hit. Process the 70% and 30% crossings once each in descending order. A repeat notification of the same hit must not summon a second wave. The proposed 1% chest threshold is 100 actual HP of credited damage. Test 99 and 100, and cap the final hit's credit at remaining HP. Track support-only participants in the playtest so the team can evaluate a separate contribution rule before locking rewards.
+
 ## 4. Star Relics and the Oracle
 
 - **5 Star Relics** (Dawn, Tide, Ember, Gale, Dusk). Each drops rarely from mobs in its own realm band, with a server daily cap ([04](04-items-and-economy.md)).
@@ -111,7 +115,7 @@ Timed events are data, so live-ops can run them without a deploy:
 
 ```jsonc
 // data/events.json
-{ "id": "harvest_2027", "start": "2027-09-10T00:00:00+07:00", "end": "2027-09-24T23:59:59+07:00",
+{ "id": "harvest_2027", "start": "2027-09-10T00:00:00+07:00", "end": "2027-09-25T00:00:00+07:00",
   "modifiers": { "power_gain_pct": 500, "drop_tables": { "add": [8801] } },
   "currency": { "item": 8800, "name_key": "item.harvest_token" },
   "shop": 88, "quests": [8810, 8811], "maps": [80], "login_rewards": 8899 }
@@ -122,6 +126,8 @@ Timed events are data, so live-ops can run them without a deploy:
 - **Event maps** are added to the registry only during the window.
 - Common events: Weekend Double Power, seasonal festivals, and a monthly Boss Rush.
 - Changing `events.json` triggers a hot reload: the file is re-validated and swapped atomically; a bad file is rejected and the old one is kept.
+
+Treat an event window as `[start, end)` in the configured time zone. To include the whole last day of the Harvest example, set the end to midnight on September 25. Persist an occurrence key made from the event ID and scheduled instant. On restart during a window, resume that occurrence and deliver each outstanding reward once. After the end, close its shop and settle unconverted balances once. Test reload at the exact opening instant, a restart before a chest is acknowledged and a restart after expiry. The duplicate-or-missed-run case is documented for periodic schedulers such as CronJob and applies as a failure test for Kirito's own timer heap. [Kubernetes CronJob limitations](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#cronjob-limitations)
 
 ## 6. Grand Tournament (M8)
 
@@ -149,5 +155,4 @@ Timed events are data, so live-ops can run them without a deploy:
 
 ## 9. Open questions
 
-- Should the Apprentice be able to merge with the player (a genre staple)? Proposal: no in v1. It is too close to a specific franchise mechanic and is complex to balance.
-- Should world bosses live in one shared zone (crowded, laggy) or across all zones? Proposal: one zone with capacity 40, plus AOI if needed ([01](01-world-and-maps.md)).
+M7 excludes Apprentice merging and assigns one world boss to the announced zone with capacity 40. Whether healing should count toward a future participation chest depends on the support playtest. [Decision checklist](../plans/2026-12-02-decision-checklist.md#m7-companions-and-bosses)

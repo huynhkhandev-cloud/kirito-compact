@@ -6,7 +6,7 @@
 
 - **Target lock.** Tap or click an enemy to select it; the target frame shows its name, rank or level, and HP bar.
   A Tab key or button cycles through the nearest enemies.
-- **Basic attack** is free (no EP), short range, with a 0.5 s cooldown. Holding attack repeats it.
+- **Basic attack** costs zero EP and has a 0.5 s cooldown. Human and Warrior melee reach 80 px. Sage Thorn Bolt reaches 260 px. Holding attack repeats it.
 - **Skills** sit in a bar of up to 5 slots on mobile and 10 on desktop (keys 1–0). Each skill has an EP cost, cooldown, range and effect.
 - **Flying combat.** Fighting happens in the air or on the ground; range is a 2D distance.
 - **Feedback.** Damage numbers float up (crits are larger and gold), targets flash, and skills have cast and impact animations.
@@ -16,16 +16,20 @@
 ```
 raw      = attacker.atk × skill.power‰ / 1000
 variance = raw × rng(950..1050) / 1000                // server RNG, seeded per zone
-reduced  = max(variance − target.def, variance × 50 / 1000)   // floor: 5% always goes through
+reduced  = max(1, variance − target.def, variance × 50 / 1000)
 crit     = rng(0..999) < attacker.crit
 final    = crit ? reduced × attacker.crit_dmg / 1000 : reduced
 final    = final × pvp_scale‰ / 1000                  // 500‰ when both sides are players
 final    = target.shield > 0 ? absorb(final) : final
 ```
 
-- The formulas are in `domain/combat` as pure functions that take an explicit `rand.Source`, so tests are deterministic.
+- The formulas are in `domain/combat` as pure functions that take explicit variance and crit draws from the zone, so tests are deterministic.
 - Test vectors: `data/test_vectors/combat.json` (inputs, RNG draws, expected output).
 - Heals use `caster.ep_max × skill.power‰ / 1000` so Sages scale with Energy.
+
+**Proposed combat fixture.** With 120 ATK, a 1500‰ skill, a variance draw of 1000, and 30 DEF, the ordinary PvE hit is 150. A 1500‰ critical hit gives 225. Against another player at 500‰ scale that becomes 112 after integer division. A 40-point shield then breaks and 72 reaches HP. Record the variance draw and crit draw separately so Go and Godot can check the same outcome without sharing a random-number generator. Count actual HP removed for overkill credit. A target with 10 HP can contribute at most 10 HP of damage-based progression from this hit.
+
+For a landed PvE hit with variance-adjusted damage 15 against 20 DEF, the 5% term truncates to zero. The explicit minimum gives one damage before crit and shields. Go and Godot should both return one for the unshielded, non-critical fixture. [M1 damage decision](../plans/2026-12-02-m1-hunt-and-grow.md#3-decisions-made-in-this-plan)
 
 ## 3. Server flow
 
@@ -45,6 +49,8 @@ broadcast: combat events in the next StateDelta (10 Hz), in order
 - Cooldowns are counted in ticks on the server. The client shows its own countdown and corrects it from `SkillCast.cooldown_end_tick`.
 - **Budget:** one zone tick with 20 players and 40 mobs in combat must take under 1 ms (benchmark in CI).
 
+For a mobile playtest, show a boss area attack with an outlined footprint that closes on impact and a distinct wind-up sound. Give a critical hit a text or shape cue as well as its gold color. Check once with audio muted and once with similar colors rendered in grayscale. The player should still identify the dangerous area and the moment to move. This applies Microsoft's guidance on presenting important cues through multiple sensory channels. [Xbox Accessibility Guideline 103](https://learn.microsoft.com/en-us/xbox/accessibility/xbox-accessibility-guidelines/103)
+
 ## 4. Skill data
 
 ```jsonc
@@ -61,6 +67,8 @@ broadcast: combat events in the next StateDelta (10 Hz), in order
   "learn":   { "book_item": 5101, "gold_per_level": 5000 }
 }
 ```
+
+M3 caps the initial skills at level 5. The example above shows the later level-7 cap.
 
 Learning and leveling: the player uses a **Skill Book** item (from shops or drops) to learn a skill, then pays Gold per level up to `max_level`, gated by rank.
 
@@ -120,7 +128,7 @@ Dead ──(respawn_s from map spawn)──► Idle at a random spawn point
 
 - Mobs target the player with the most **threat** (damage dealt, plus heals × 0.5).
 - Movement uses the same `world.Step`. Mobs are clamped to the spawn area plus the leash radius.
-- **Kill credit:** drops belong to whoever did the most damage (their party if in one) for 15 s, then anyone can take them.
+- **Loot ownership:** ordinary mob drops belong to the highest-threat player at death (their party from M4) for 15 s, then anyone can take them.
 
 ## 9. Ground drops
 
@@ -161,5 +169,4 @@ Dead ──(respawn_s from map spawn)──► Idle at a random spawn point
 
 ## 13. Open questions
 
-- Should basic attack auto-repeat on mobile with a toggle? Proposal: yes, a hold-to-attack button plus an auto toggle.
-- Should players be able to block each other's movement? Proposal: no, entities do not collide.
+M1 ships hold-to-repeat. A persistent mobile toggle and whether players should physically block one another are interaction decisions for the first playtest. [Decision checklist](../plans/2026-12-02-decision-checklist.md#m1-combat-and-protocol)

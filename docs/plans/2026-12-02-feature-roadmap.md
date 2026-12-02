@@ -1,6 +1,6 @@
 # Plan: Feature Roadmap — Milestones 1–8 "Full genre feature set"
 
-> Status: **Proposed** (2026-12-02)
+> Planning status (2026-12-02): the linked M1–M8 plans record the approved scope and estimates. Implementation baseline: M0.
 > Created: 2026-12-02
 > Design source: [../game-design/README.md](../game-design/README.md) (documents 01–08)
 > Builds on: [2026-12-02-codebase-scaffold.md](2026-12-02-codebase-scaffold.md) (Milestone 0, implemented)
@@ -31,7 +31,7 @@ Additions for this roadmap:
 
 ### 3.1 Protocol field ranges
 
-`ClientMessage.payload` and `ServerMessage.payload` oneofs get reserved ranges, so features never collide:
+`ClientMessage.payload` and `ServerMessage.payload` use the following planning ranges. Each envelope has its own field-number space. Leave future assignments available in the schema. Protobuf's `reserved` declaration prevents later use and belongs on retired field numbers and names. [Protobuf schema evolution guidance](https://protobuf.dev/best-practices/dos-donts/)
 
 | Range | Area | Document |
 |---|---|---|
@@ -44,8 +44,9 @@ Additions for this roadmap:
 | 90–99 | Apprentice, mounts, bosses, Oracle, events, tournament | 07 |
 | 100–119 | Handshake, rankings, login calendar, achievements, codes, account | 08 |
 
-Messages move into per-area files (`proto/kirito/v1/combat.proto`, …) imported by `protocol.proto`.
-**First task of M1:** confirm godobuf 0.7.0 handles imports. If it does not, keep a single file and split by section comments; the generator works either way.
+Keep published M0 declarations in their original file. Buf’s configured `FILE` checks include per-file type removal, even when field numbers stay the same. M1 task A1 can put **new** types in imports if the actual Go and Godot generators pass the two-file fixture. Otherwise append new types to `protocol.proto`. Compare against the M0 schema with `buf breaking` and run the old-client fixture separately. The existing Makefile invokes lint and generation. [Project configuration](../../proto/buf.yaml) · [Build targets](../../Makefile) · [Buf breaking rules](https://buf.build/docs/breaking/rules/)
+
+For the handshake rollout, test a saved M0 registration frame against the M1 server and an M1 client against the previous server. Record the supported behavior for each pairing. During a compatibility window, an M1 server could recognize legacy auth as the first frame. Once a mandatory minimum version takes effect, the client needs an actionable update message even when its peer predates `UpdateRequired`. An additive field alone cannot deliver that user experience. Keep the original fixtures alongside the new handshake fixtures. [M0 wire contract](../../proto/kirito/v1/protocol.proto) · [Protobuf best practices](https://protobuf.dev/best-practices/dos-donts/)
 
 ### 3.2 Server package layout (additions)
 
@@ -78,11 +79,16 @@ app/core/content/  display-data loader (names, icons, i18n)
 |---|---|---|
 | `00002_progression.sql` | M1 | Power, Potential, base stats, HP/EP on `characters` |
 | `00003_items.sql` | M2 | `items`, `ledger`, Gold/Gems, `bag_size` |
-| `00004_quests.sql` | M3 | `quest_progress`, `daily_tasks` |
+| `00004_quests.sql` | M3 | `quest_progress`, `quest_completions`, `progress_grants`, skills, waystones |
 | `00005_social.sql` | M4 | `friendships`, `mail`, `blocks`, `chat_reports` |
-| `00006_clans.sql` | M5 | `clans`, `clan_members`, `clan_left_at` |
-| `00007_companions.sql` | M7 | `apprentices`, `seed_trees`, `mounts`, `wish_log` |
-| `00008_liveops.sql` | M5/M8 | `login_calendar`, `achievements`, `gift_codes`, `gift_code_uses`, `admin_audit`, bans |
+| `00006_clans.sql` | M5 | `clans`, `clan_members`, `clan_applications`, `daily_donations`, `clan_left_at`, `last_seen_at` |
+| `00007_daily.sql` | M5 | `daily_tasks`, `login_calendar`, `character_titles` (achievements reuse quest tables) |
+| `00008_pvp.sql` | M6 | `clan_war_runs`, `clan_war_entries`, `clan_war_participants`, `clan_buffs` |
+| `00009_companions.sql` | M7 | `apprentices`, `seed_trees`, `mounts`, `wish_log` |
+| `00010_endgame.sql` | M8a | `refine_log`, `market_listings`, `ranking_positions`, `weekly_standings`, tournaments, `hall_of_fame` |
+| `00011_liveops.sql` | M8b | `admin_audit`, `account_sanctions`, `gift_codes`, `gift_code_uses`, `review_flags`, `accounts.delete_after` |
+
+Only migration 00001 ships in M0. The filenames above are planning slots. M5 owns the calendar and achievements in 00007. M8b owns administration in 00011. Test both an empty database and an upgrade from a populated M0 database. A returning character needs race-based HP and EP on first load after the upgrade, otherwise the sample zero defaults in the progression sketch would make existing characters appear downed. [Current migration](../../servers/migrations/00001_init.sql) · [Progression schema sketch](../game-design/02-characters-and-progression.md#6-persistence)
 
 ## 4. Milestones
 
@@ -91,6 +97,8 @@ Each milestone lists its goal, the work on each side, and its Definition of Done
 ### M1 — "Hunt and grow" (combat core) · ~3 weeks
 
 **Goal:** fight mobs, gain Power and Potential, train stats, get downed and revive, and travel between maps.
+
+Detailed implementation plan: [2026-12-02-m1-hunt-and-grow.md](2026-12-02-m1-hunt-and-grow.md).
 
 - **Protocol:** `Hello` handshake; `CharacterInfo`, `StatsChanged`, `TrainStat`, `Meditate`, `Revive`; `UseSkill` (basic attack only), `StateDelta.combat`; `UsePortal`, `SwitchZone`, `ZoneList`; `EntitySpawned.kind`/`template_id`; `EntityState.hp_pct`.
 - **Server:**
@@ -102,7 +110,7 @@ Each milestone lists its goal, the work on each side, and its Definition of Done
   6. `cmd/balancesim` prints time-to-rank for a scripted session.
 - **Client:** target select and cycle; basic attack button (hold to repeat); floating damage numbers; HP/EP bars; character panel with training (×1/×10/×100); downed dialog; portal transitions with a loading fade; zone picker.
 - **DoD:**
-  - [ ] An e2e bot travels from map 1 to map 3, kills 10 mobs, trains ATK, gets downed, and revives in the village.
+  - [ ] An e2e bot starts on map 1, crosses 1 → 4 → 5 → 4, checks gains after 10 kills on map 4, continues hunting until it can afford ATK ×10, buys it, gets downed and revives on map 1 at 30% HP.
   - [ ] Two clients see the same mob HP and death; downed and revive sync across them.
   - [ ] The combat benchmark is under 1 ms per tick; coverage ≥ 80%; the movement and combat test vectors pass in Go and GDScript.
 
@@ -110,26 +118,30 @@ Each milestone lists its goal, the work on each side, and its Definition of Done
 
 **Goal:** loot, inventory, equipment, consumables, Gold, NPC shops.
 
+Detailed implementation plan: [2026-12-02-m2-gear-up.md](2026-12-02-m2-gear-up.md).
+
 - **Protocol:** `Inventory`/`InventoryChanged`, `MoveItem`, `UseItem`, `EquipItem`, `UnequipItem`, `DropItem`, `SplitStack`, `PickUp`, `ShopOpen`, `ShopList`, `ShopBuy`, `ShopSell`, `WalletChanged`.
-- **Server:** `domain/item` (templates, rolls, stack rules); the `items` and `ledger` tables; `app/inventory` and `app/shop` with row locks; drop tables with Redis daily caps; ground drops with the owner window; the async pickup flow; consumables (Vital Seed, Energy Tonic) applied on the zone tick; equipment feeding `stats.Compute`; visible gear in `EntitySpawned`.
+- **Server:** `domain/item` (templates, rolls, stack rules); the `items` and `ledger` tables; `app/inventory` and `app/shop` with row locks; drops with durable PostgreSQL reservations for daily caps; ground drops with the owner window; the async pickup flow; consumables (Vital Seed, Energy Tonic) applied on the zone tick; equipment feeding `stats.Compute`; visible gear in `EntitySpawned`.
 - **Client:** bag and equipment windows (drag and drop on desktop, tap menus on mobile); item tooltips with stat comparison; shop window; loot sparkle and pickup; quick-use slots for consumables.
 - **DoD:**
   - [ ] A bot kills mobs, picks up loot, sells it, buys gear, equips it, and its ATK rises in `StatsChanged`.
   - [ ] An integration test: 100 concurrent buy/use/sell calls on one character never break `gold ≥ 0` or duplicate items; the ledger sum equals the balance.
   - [ ] A statistical drop-table test is within ±1% over 1M rolls.
 
-### M3 — "The path" (NPCs, quests, the rest of realm 1) · ~3 weeks
+### M3 — "The path" (NPCs, quests, the rest of realm 1) · ~3.5 weeks
 
 **Goal:** dialogue, the quest engine, main chapters 0–3, Warp Stones, skill books and the first non-basic skills.
 
+Detailed implementation plan: [2026-12-02-m3-the-path.md](2026-12-02-m3-the-path.md).
+
 - **Protocol:** `NpcInteract`, `Dialog`, `DialogClose`, `NpcMarkers`, `QuestLog`, `QuestUpdate`, `QuestAbandon`, `QuestTrack`, `WarpTo`, `SkillBar`, `SetSkillSlot`.
-- **Server:** `domain/quest` (`Apply`, requirements, loader validation); `app/quest` (in-memory progress, write-through on step changes); a dialogue runner with named conditions and actions; gameplay events with per-character interest filtering; skill learning and leveling; skills 1–3 for each race; Verdant Isles maps 6–10 with a realm boss in a party instance.
+- **Server:** `domain/quest` (`Apply`, requirements, loader validation); `app/quest` (in-memory progress, write-through on step changes); a dialogue runner with named conditions and actions; gameplay events with per-character interest filtering; skill learning and leveling; skills 1–3 for each race; Verdant Isles maps 6–10 with a realm boss in a solo instance.
 - **Client:** dialogue box with portrait; quest tracker with auto-path to the target map; NPC markers; world map; skill bar (5 on mobile, 10 on desktop) with cooldown sweeps.
 - **DoD:**
   - [ ] An e2e bot plays chapter 0 from start to finish (the content regression test).
   - [ ] A new player can reach the Ember Wastes gate through chapters 0–3 in a manual playtest on Web and Android.
 
-### M4 — "Together" (chat, friends, party, mail, trading) · ~2.5 weeks
+### M4 — "Together" (chat, friends, party, mail, trading) · ~3 weeks
 
 **Goal:** the social layer and player-to-player exchange.
 
@@ -138,6 +150,8 @@ Each milestone lists its goal, the work on each side, and its Definition of Done
 - **DoD:**
   - [ ] Bots: a 3-member party splits gains per the test vectors; a trade storm (50 pairs) finishes without deadlock or duplication.
   - [ ] Chat holds up when world chat is at its rate limit with 1,000 simulated clients, and the zone tick budget still holds.
+
+Detailed implementation plan: [2026-12-02-m4-together.md](2026-12-02-m4-together.md).
 
 ### M5 — "Clans and routine" (clans, daily systems) · ~2.5 weeks
 
@@ -150,7 +164,9 @@ Each milestone lists its goal, the work on each side, and its Definition of Done
   - [ ] Daily resets work with a fake clock at UTC+7 midnight.
   - [ ] A bot finishes 3 daily tasks.
 
-### M6 — "Mastery" (full skill kits, effects, Awakening, PvP) · ~3 weeks
+Detailed implementation plan: [2026-12-02-m5-clans-and-routine.md](2026-12-02-m5-clans-and-routine.md) (Clan War moves to M6 and Clan Boss to M7).
+
+### M6 — "Mastery" (full skill kits, effects, Awakening, PvP) · ~4 weeks
 
 **Goal:** the complete combat depth.
 
@@ -161,7 +177,9 @@ Each milestone lists its goal, the work on each side, and its Definition of Done
   - [ ] Duel bots end at 1 HP with no downed state.
   - [ ] Balance-sim class parity is within ±10% kill time at equal Power.
 
-### M7 — "Companions and legends" (Apprentice, mounts, bosses, Relics, Seed Tree, events) · ~4 weeks
+Detailed implementation plan: [2026-12-02-m6-mastery.md](2026-12-02-m6-mastery.md) (includes Clan War).
+
+### M7 — "Companions and legends" (Apprentice, mounts, bosses, Relics, Seed Tree, events) · ~5 weeks
 
 **Goal:** the genre's long-term chase systems.
 
@@ -172,7 +190,9 @@ Each milestone lists its goal, the work on each side, and its Definition of Done
   - [ ] The Apprentice follows its owner across 3 transfers.
   - [ ] A wish is atomic; an event window works with a fake clock.
 
-### M8 — "Live service" (Refine, Infuse, consignment, rankings, tournament, admin, anti-cheat) · ~4 weeks
+Detailed implementation plan: [2026-12-02-m7-companions-and-legends.md](2026-12-02-m7-companions-and-legends.md) (adds home and Seed Tree, Clan Boss and friendship gifts from earlier plans).
+
+### M8 — "Live service" (Refine, Infuse, consignment, rankings, tournament, admin, anti-cheat) · ~6 weeks
 
 **Goal:** endgame sinks, competition, and the tools to run the game.
 
@@ -183,14 +203,18 @@ Each milestone lists its goal, the work on each side, and its Definition of Done
   - [ ] Concurrent use of a single-use gift code succeeds exactly once.
   - [ ] A load test: 500 bots across all maps for 30 minutes; p99 tick under 2 ms; RSS for the whole stack under 1 GiB.
 
+Detailed implementation plan: [2026-12-02-m8-live-service.md](2026-12-02-m8-live-service.md) (two releases, M8a Endgame and M8b Operations; about 6 weeks for one person).
+
+
 ## 5. Dependencies
 
 ```
-M0 ─► M1 ─► M2 ─► M3 ─┬─► M4 ─► M5 ─┐
-                      └─► M6 ───────┴─► M7 ─► M8
+M0 → M1 → M2 → M3 → M4 → M5 → M6 → M7 → M8a → M8b
 ```
 
-- M4 (social) and M6 (combat depth) can run in parallel after M3, by two developers or two branches with separate files.
+- Combat formulas and skill data can be prototyped after M3. The M6 release also uses M4 parties and trading, M5 clans and the server-day clock. Its Clan War migration upgrades a populated M5 database.
+- M3 chapters 0–3 are playable solo. Chapter 2 introduces parties and the tree in dialogue. M4 adds the party boss instance, M7 adds the persistent tree, and M8a adds Refine as a chapter 4 side quest. Each chapter’s required turn-ins use features available in its release.
+
 - The art track (sprites, tiles, UI skin, audio) runs alongside from M1. Each milestone lists its placeholder assets, and the art backlog tracks their replacements.
 
 ## 6. Testing strategy (additions to M0)
@@ -204,6 +228,8 @@ M0 ─► M1 ─► M2 ─► M3 ─┬─► M4 ─► M5 ─┐
 | Load | `test/load` bot swarm (build tag `load`), run before each milestone tag |
 | Content | A loader test over the real `data/` files, plus a reachability check of every main quest chapter |
 
+For a timing result, record the commit, Go version, CPU allocation, tick rate, active players and mobs, run duration and measured operation. The M1 benchmark times one simulation step. The M8 load run records the p99 of individual ticks under sustained WebSocket traffic, including broadcasts. Retain queueing delay separately so a fast simulation with a long inbox wait is visible. Record the RSS measurement method and which containers were included. These figures are acceptance targets until a run supplies the measurements. [Live-ops metrics](../game-design/08-liveops-and-meta.md#7-telemetry-and-operations)
+
 ## 7. Risks and mitigations
 
 | Risk | Impact | Mitigation |
@@ -215,10 +241,6 @@ M0 ─► M1 ─► M2 ─► M3 ─┬─► M4 ─► M5 ─┐
 | godobuf limits with a larger schema | Medium | Check imports in M1; keep names away from known reserved words (`message`, `Error`) |
 | Mobile UI crowding with many systems | Medium | One window at a time on mobile, 44 px touch targets, a playtest each milestone on a low-end Android device |
 
-## 8. Open decisions (confirm before M1)
+## 8. Decisions and outstanding questions
 
-1. Realm 1 map count and starting layout: 3 race villages + a shared hub (proposed).
-2. PvP death penalty: none (proposed) ([02 §10](../game-design/02-characters-and-progression.md#10-open-questions)).
-3. Shared ground drops with a 15 s owner window (proposed) or personal drops ([04 §15](../game-design/04-items-and-economy.md#15-open-questions)).
-4. Server time zone for resets and schedules: UTC+7 (proposed).
-5. Gem purchases stay out of scope until a separate legal and store plan exists (proposed).
+The detailed plans record the starting map layout (M1), shared drops and the 15-second owner window (M2), the UTC+7 server day (M5), and free village return after field PvP (M6). The design scope excludes real-money Gem purchases. Remaining choices and the evidence needed to close them are listed by milestone in the [decision checklist](2026-12-02-decision-checklist.md).

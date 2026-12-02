@@ -521,13 +521,14 @@ Coverage gate: `go test -coverprofile` combined for `internal/domain/...` and `i
 | Clock-driven tests become flaky | False failures | Zone logic tested through `step(dt)` with no timers; e2e uses event waits with deadlines |
 | Redis licensing | Legal ambiguity for distribution | Used as an unmodified network service; Valkey is a drop-in swap via one image line |
 
-## 10. Open decisions (need confirmation before Phase 0)
+## 10. M0 decisions in the repository
 
-1. **Server port:** `7777` for WS+HTTP, `8080` for the web preview. OK?
-2. **Race names:** placeholder original names `Human / Sage / Warrior`. Replace with your own world's names?
-3. **One character per account** in M0. OK?
-4. **Module path:** `kirito/servers` (local). Switch to `github.com/<owner>/kirito-compact/servers` when a remote exists?
-5. **Commit cadence:** one commit per task on a `feat/scaffold-m0` branch?
+- The Compose defaults publish the game on 7777 and the Web preview on 8080. [Compose configuration](../../compose.yaml)
+- The wire contract names Human, Sage and Warrior. The initial migration enforces one character per account with a unique account ID. [Race enum](../../proto/kirito/v1/protocol.proto) · [Initial schema](../../servers/migrations/00001_init.sql)
+- The module is `kirito/servers`. A module rename would be a separate change to import paths. [Go module](../../servers/go.mod)
+- Section 2 records the scaffold convention of a Conventional Commit per task. The M0 branch is `feat/scaffold-m0`.
+
+Future gameplay and release questions are in the [decision checklist](2026-12-02-decision-checklist.md).
 
 ## 11. Execution order and estimates
 
@@ -564,7 +565,13 @@ Phases 2–5 (server) and 6.1–6.3 (client) can proceed in parallel once Phase 
 | gameserver image < 25 MB | 15.5 MB binary; Docker reports 27 MB | containerd store accounting; the runtime base is distroless static |
 | Android export verified | Image written, **not built yet** | Building accepts the Android SDK license, so it waits for an explicit opt-in (`ACCEPT_ANDROID_SDK_LICENSES=yes`) |
 
-### Verification results (2026-12-02)
+### Session behavior after the M0 fixes
+
+The account claim identifies the owning session. On disconnect the zone drains a leave command even if movement filled the inbox. An evicted session can still collect its final position. The service holds the claim through the database save attempt and reports a failed write. A repeated leave from an older session cannot unlock the new owner. These cases have regression tests using the real zone actor. [Play tests](../../servers/internal/app/play/service_test.go) · [Zone admission and cancellation tests](../../servers/internal/app/zone/zone_test.go)
+
+For movement, a direction change gets a new input sequence. An unacknowledged direction, including a stop, is retried after 250 ms with that same sequence. Remote players sample buffered positions 100 ms behind receipt time. When two ordered updates arrive in one millisecond the later position replaces the earlier sample. Snapshot interpolation trades a little display latency for smoother motion between updates. [Local input](../../app/features/player/local_player.gd) · [Interpolation tests](../../app/tests/test_interpolation.gd) · [Glenn Fiedler on snapshot interpolation](https://www.gafferongames.com/post/snapshot_interpolation/)
+
+### Initial scaffold verification results (2026-12-02)
 
 - `make test`: all packages pass with `-race`; domain + app coverage **97.4%**.
 - `make lint`: 0 issues (golangci-lint v2.15 incl. depguard layer rules, buf lint).

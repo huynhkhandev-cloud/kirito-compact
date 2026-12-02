@@ -11,6 +11,8 @@
 
 Every change writes a `ledger` row ([§9](#9-persistence-and-safety)). The server tracks a daily "Gold created minus Gold destroyed" metric to watch inflation ([08](08-liveops-and-meta.md)).
 
+For the M2 balance report, group entries by reason. A mob awarding 80 Gold adds 80 to supply. A player paying another player 500 Gold moves 500 between wallets and changes total supply by zero. An NPC charging 25 Gold for postage removes 25. Across these three examples the net supply change is +55. Include balances held in escrow in the reconciliation. Show a separate median sale price and trade count once consignment opens, since supply alone cannot tell a designer what a new player can afford. Machinations describes sources, pools and sinks. EVE's economic reports illustrate reporting currency creation alongside price trends. [Machinations framework basics](https://machinations.io/docs/framework-basics) · [EVE Online Economic Council, May 2026](https://www.eveonline.com/news/view/monthly-economic-report-may-2026)
+
 ## 2. Item model
 
 ```jsonc
@@ -68,7 +70,7 @@ Moves between containers are one `MoveItem{item_id, to_container, to_slot}` inte
 | Revive Charm | Revive here without spending a Gem | Quests, events |
 | Skill Book | Learn a skill ([03](03-combat-and-skills.md)) | Shop, drops |
 
-Using one is the intent `UseItem{item_id, target_id?}`. Consumables that touch HP/EP or buffs run on the zone actor. The item is removed in a DB transaction first, and only then is the effect applied (no free effect if the DB fails).
+Using one is the intent `UseItem{item_id, target_id?}`. Consumables that touch HP/EP or buffs run on the zone actor. The M2 plan pairs the debit with a pending operation and tests recovery at the next checkpoint. A player should receive the effect once or recover the cost once. [M2 recovery proposal](../plans/2026-12-02-m2-gear-up.md#64-flows)
 
 ## 6. Seed Tree (home)
 
@@ -115,9 +117,13 @@ CREATE TABLE items (
   created_at   timestamptz NOT NULL DEFAULT now(),
   UNIQUE (character_id, container, slot)
 );
-ALTER TABLE characters ADD COLUMN gold bigint NOT NULL DEFAULT 0 CHECK (gold >= 0),
-                       ADD COLUMN gems bigint NOT NULL DEFAULT 0 CHECK (gems >= 0),
-                       ADD COLUMN bag_size smallint NOT NULL DEFAULT 40;
+CREATE TABLE wallets (
+  character_id uuid PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  gold         bigint NOT NULL DEFAULT 0 CHECK (gold >= 0),
+  gems         bigint NOT NULL DEFAULT 0 CHECK (gems >= 0),
+  bag_size     smallint NOT NULL DEFAULT 40 CHECK (bag_size BETWEEN 40 AND 100),
+  updated_at   timestamptz NOT NULL DEFAULT now()
+);
 
 CREATE TABLE ledger (
   id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -134,11 +140,11 @@ CREATE INDEX ledger_character_at_idx ON ledger (character_id, at DESC);
 ```
 
 Safety rules:
-- **One writer per character.** Every inventory or currency use case starts with `SELECT ... FROM characters WHERE id = $1 FOR UPDATE`, so two requests for the same character cannot interleave.
+- **One writer per character.** Every inventory or currency use case starts with `SELECT ... FROM wallets WHERE character_id = $1 FOR UPDATE`, so two requests for the same character cannot interleave.
 - **Database checks are the last line of defense:** `CHECK (gold >= 0)`, `qty > 0`, unique slots.
 - **Duplication cannot happen by design:** items move by `UPDATE items SET character_id/container/slot`, never by copying.
 - **The zone does not hold inventory.** The zone asks the app layer (through a port) and waits for the result off-tick, so the tick never waits on the DB.
-  Example: on pickup, the zone marks the drop "claimed", sends an async command, and on success despawns the drop; on failure it releases the claim.
+  Example: on pickup, the zone marks the drop "claimed", sends an async command, and despawns it on commit. A confirmed rollback releases a live drop. A timeout keeps the claim held while the worker resolves the transaction.
 
 ## 10. Shops
 
@@ -165,18 +171,32 @@ Safety rules:
   "nothing_w": 200 }
 ```
 
-- Weighted random using the zone's RNG. A `server_daily_cap` protects rare items (tracked in Redis with a counter that expires at midnight).
+- The zone RNG selects a weighted entry. A `server_daily_cap` limits rare grants per server day. M2 keeps reservations in PostgreSQL.
 - The loader checks that every item exists and that every weight is positive.
 - The drop rate is shown in-game for transparency (consumer-protection friendly).
+
+For the single-roll example, draw one integer uniformly from 0 through 1,199. Before the cap applies, the UI and the server should agree on these outcomes.
+
+| Inclusive roll | Result | Chance per roll |
+|---|---|---:|
+| 0–599 | Gold | 50% |
+| 600–899 | Item 3001 | 25% |
+| 900–989 | Item 2103 | 7.5% |
+| 990–999 | Item 9001 | 1/120 ≈ 0.83% |
+| 1000–1199 | Empty | 1/6 ≈ 16.67% |
+
+Reserve a capped unit in PostgreSQL at roll time, before showing the drop. An exhausted roll gives the empty result and leaves other weights fixed. Pickup retains the consumed unit. Expiry of an unclaimed drop releases its own reservation once. [M2 pickup and cap transactions](../plans/2026-12-02-m2-gear-up.md#65-persistence-00003_itemssql)
 
 ## 12. Trading (player to player)
 
 1. `TradeRequest{player}` → the other player accepts. Both must be in the same zone, within 200 px, and have Power ≥ 1.5M (anti-bot gate).
 2. Both add items and Gold (`TradeOffer`). Any change resets both "locked" flags.
-3. Both press **Lock**, then **Confirm**. The server runs one transaction: lock both characters in ID order (no deadlock), re-validate everything, move the rows, write the ledger, commit.
+3. Both press **Lock**, then **Confirm**. The server runs one transaction: lock both wallets in character ID order (no deadlock), re-validate everything, move the rows, write the ledger, commit.
 4. The trade cancels on moving away, logout, entering combat or a 120 s timeout.
 
 Limits: bound items and Gems cannot be traded; at most 10 items and 2B Gold per trade. A trade has a 3 s confirm delay after the last change (anti-scam).
+
+**Confirmation and recovery.** Both confirmations refer to the same offer revision. Increment it whenever either player changes a quantity, item or price. Begin the database transaction only after both confirm that revision. If the server commits and the reply is lost, a retry with the same trade ID reads its committed receipt and ledger references. Test this by disconnecting immediately after commit and comparing both bags and wallets on reconnect. PostgreSQL recommends acquiring locks in a consistent order and keeping user input outside a locking transaction. [PostgreSQL 18 explicit locking](https://www.postgresql.org/docs/18/explicit-locking.html)
 
 **Consignment board (M8):** list an item for a fixed Gold price for 48 h, with a 5% fee as a Gold sink. Same transaction rules.
 
@@ -195,10 +215,9 @@ Limits: bound items and Gems cannot be traded; at most 10 items and 2B Gold per 
 
 - **Integration (Postgres):** concurrent buy, use and trade on the same character never break `gold ≥ 0` or duplicate items (run 100 goroutines).
 - **Trade:** every cancel path; deadlock-free locking with a two-way trade storm.
-- **Drop tables:** a statistical test over 1M rolls stays within ±1% of the weights; daily caps are enforced.
+- **Drop tables:** before applying caps, enumerate all 1,200 integer draws for the example and check each bucket width exactly. Keep the roadmap’s ±1% check over 1M rolls and record the seed. M2 measures the tolerance in absolute percentage points. To see how much natural variation to expect in a rare bucket, compare the observed count with `Np ± 5√(Np(1−p))`, where `p` includes the empty weight. Exercise the cap separately with concurrent claims for the final unit.
 - **Ledger:** the sum of ledger deltas equals the current balance for each character after a test run.
 
 ## 15. Open questions
 
-- Should drops be personal (each player sees their own) instead of shared ground drops? Proposal: shared with a 15 s owner window, as in the genre.
-- Should we add item durability or repair as a Gold sink? Proposal: no, Refine and fees are enough.
+M2 uses shared drops with a 15-second owner window. Whether repair costs would improve the economy still needs a source-and-sink comparison. [Decision checklist](../plans/2026-12-02-decision-checklist.md#m2-items-and-currency)

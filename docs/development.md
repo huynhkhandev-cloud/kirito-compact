@@ -17,7 +17,7 @@ Give the Docker VM at least 4 GB RAM (8 GB if you build the Android image). The 
 ## 2. First run
 
 ```bash
-make images     # builds the tools and godot images (first time: several minutes, ~1.2 GB download)
+make images     # creates .env if needed, then builds tools and Godot images
 ```
 ```bash
 make up         # creates .env from .env.example, starts postgres + redis + gameserver, waits until healthy
@@ -27,6 +27,8 @@ curl localhost:7777/readyz   # -> ready
 ```
 
 `.env` holds local development secrets and is gitignored. Change every secret before deploying anywhere.
+
+At the default port, `curl -fsS http://localhost:7777/healthz` returns `ok` when the HTTP handler responds. `curl -fsS http://localhost:7777/readyz` returns `ready` after the PostgreSQL and Redis probes succeed. A 503 on readiness with a working liveness endpoint points to a dependency check. Inspect `docker compose ps` and the gameserver log's `dependency` field. The Compose file uses `service_healthy` for both dependencies at startup. [Health handlers](../servers/internal/adapter/ws/http.go) · [Compose startup order](https://docs.docker.com/compose/how-tos/startup-order/)
 
 ## 3. Daily workflow
 
@@ -79,6 +81,8 @@ Default server: `ws://127.0.0.1:7777/ws`. The address can be changed on the logi
 
 Controls: WASD or arrow keys. A touch joystick appears on touch screens.
 
+To check mobile layout, enter the village in landscape, walk toward a map edge and release the joystick. Resize the viewport, then repeat on a touch device. The stick is 160 logical pixels across and sits 40 logical pixels from the left and bottom edges. Check that the released character comes to rest on both clients. Godot measures control offsets from the selected anchors, so a bottom-anchored control uses a negative top offset. The automated smoke client sends movement directly. Physical touch input needs its own run. [Joystick implementation](../app/features/hud/touch_joystick.gd) · [Godot size and anchors](https://docs.godotengine.org/en/stable/tutorials/ui/size_and_anchors.html)
+
 **Web build:**
 ```bash
 make web        # exports build/web and serves it at http://localhost:8080
@@ -118,8 +122,10 @@ Apple's toolchain runs only on macOS, so this is the one step outside Docker:
 
 | Command | Effect |
 |---|---|
-| `make clean` | Removes `build/*`, stopped containers and dangling images |
-| `make nuke` | `clean` + deletes the database and cache volumes (asks first) |
+| `make clean` | Deletes `build/*`, stops and removes this Compose project's containers, then prunes dangling images across the active Docker daemon |
+| `make nuke` | After confirmation, removes the project containers, named volumes (including the database and Android debug keystore) and `build/*` |
+
+Use `make down` between development sessions to keep named volumes and exports. The image prune in `make clean` has daemon-wide scope because the Makefile supplies no project filter. [Cleanup recipes](../Makefile) · [Docker image pruning](https://docs.docker.com/engine/manage-resources/pruning/)
 
 ## 7. Troubleshooting
 

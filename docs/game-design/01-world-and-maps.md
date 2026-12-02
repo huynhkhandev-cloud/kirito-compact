@@ -20,7 +20,7 @@
 | Azure Peaks | 20–28 | 40M | Snowy mountains, temples |
 | Hollow Moon | 29–36 | 1.2B | Low-gravity ruins, endgame bosses |
 
-Power gates are checked when the player crosses into a realm. The exact numbers live in `data/maps.json` and are tuned by the balance pass.
+The proposed realm gates apply when crossing into a realm. M1 would add the thresholds to map content so the balance pass can tune them.
 
 ## 2. Map definition (data)
 
@@ -29,6 +29,7 @@ Power gates are checked when the player crosses into a realm. The exact numbers 
 ```jsonc
 {
   "id": 5,
+  "name": "Hub Town",                  // retain the display-name fallback used by M0
   "name_key": "map.hub_town",          // i18n key, not display text
   "realm": 1,
   "width": 3200, "height": 720,
@@ -67,13 +68,15 @@ M0 lets the player move freely in 2D. That stays, because the genre allows flyin
 Portal transfer is a server-side flow:
 
 1. The client walks into a portal rectangle and sends `UsePortal{portal_id}`. The client does not decide the destination; the zone checks the player overlaps the portal (with ±16 px tolerance).
-2. The zone removes the entity and saves its position as the destination portal's exit point.
-3. `play.Service.Transfer` runs: check `min_power`, then `Registry.Pick(to_map)`, then `Join`, then send a fresh `WorldSnapshot`.
-4. If the target is full or gated, the player stays where they were (re-added to the old zone) and gets an error.
+2. In the proposed M1 flow, validate the Power gate and exit point while the player still occupies the source slot. Reserve capacity in the destination zone. A refusal leaves the player at the original coordinates with their slot intact.
+3. Freeze source inputs for this transfer, retain the source slot until commit, and persist the destination map and exit point together. Keep the reserved slot through the location write. Cancel and resume the source after a confirmed rollback. Resolve an unknown result against the saved revision before accepting movement. Once the write commits, retire the source entity, activate the reserved destination and send its snapshot. Version the location write so delayed cleanup from the source cannot overwrite it. A reconnect after the commit loads the destination even if the client missed the snapshot.
+4. Identify the transfer by session and request ID. A repeat returns the existing outcome. Bind subsequent movement to the new zone membership so a delayed command from the old map cannot move the new entity.
 
 The online-account lock from ISSUE-001 is kept for the whole transfer. Transfer is a move between zones, not a leave-and-enter.
 
 Zone switch (`SwitchZone{zone}`) uses the same flow with the same map.
+
+M0's registry already retries another zone when two joins race for the last place. A transfer reservation is future work. For the M1 acceptance test, fill the destination while a player stands in the portal, attempt the transfer, then free one place and retry. Assert the map and coordinates on both clients and on reconnect. At each outcome only one zone can accept movement for that character. [Current registry](../../servers/internal/app/zone/registry.go)
 
 ## 5. NPCs
 
@@ -96,6 +99,8 @@ The `EntitySpawned` message gets a `kind` field: `PLAYER | NPC | MOB | DROP | AP
 Maps are at most 3200 px wide with at most 20 players and about 40 mobs, so every zone member still gets every entity (no AOI).
 If a map grows past 4000 px or 60 entities, add 1D grid AOI along the x axis, in 800 px cells, subscribing to the player's cell and its neighbours.
 This is a performance item tracked in the roadmap, not a launch requirement.
+
+At a cell boundary, take the difference between the old and new sets of visible entity IDs. Send a spawn with a full position for each newcomer and a despawn for each departure. Keep the interpolation history for IDs in both sets. After a map transfer, discard the whole old history because IDs are local to a zone. Buffering snapshots smooths uneven arrival times by adding display delay. Kirito's 100 ms is a local baseline to measure on crowded maps. [Snapshot Interpolation, Glenn Fiedler](https://www.gafferongames.com/post/snapshot_interpolation/)
 
 ## 7. Home
 
@@ -122,5 +127,4 @@ This is a performance item tracked in the roadmap, not a launch requirement.
 
 ## 10. Open questions
 
-- Should there be "flagged" PvP fields (opt-in) or free-PvP maps at launch? Proposal: town off, field flagged, Hollow Moon free.
-- Should a Warp Stone be a consumable or have a cooldown? Proposal: consumable bought for Gold, plus a free one every day.
+M6 uses flagged Ember fields, with towns safe and free PvP in Clan War. M8a adds free PvP in Hollow Moon fields. M3 spends a Warp Stone per successful waystone trip. The open travel question is how often a player should receive free stones. [Decision checklist](../plans/2026-12-02-decision-checklist.md#m3-quests-and-travel)

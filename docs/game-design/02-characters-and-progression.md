@@ -69,6 +69,8 @@ The client sends `TrainStat{stat, times}` with `times` ∈ {1, 10, 100}. The ser
 
 All constants live in `data/balance.json`. The formulas are shared with the client for price previews and are covered by test vectors (`data/test_vectors/training.json`).
 
+**Worked training quote for M1.** A Human at base ATK 15 buying ten steps pays for values 15 through 24. The total is `100 × (15 + 24) × 10 / 2 = 19,500` Potential and the new ATK is 25. With 19,499 Potential, both the balance and ATK stay unchanged. Include both cases in the client preview and server purchase fixtures. For a batch that would cross the training cap, quote the largest legal preset or disable the button before submission.
+
 ### Ranks
 
 The rank is a label computed from Power. It appears next to the name and in rankings.
@@ -89,8 +91,8 @@ Reaching a new rank unlocks skill slots and quest chapters and shows an announce
   **Meditate** (sit) to regain 3% per second; any input cancels it.
 - **Downed:** at 0 HP the character falls and cannot act. The player gets two choices:
   - **Return to village:** free; respawn at the race village with 30% HP.
-  - **Revive here:** 1 Gem; full HP and EP at the same spot. Not allowed in boss arenas.
-- **No death penalty in PvE.** In free-PvP maps, the killer gets a small Power bonus and the victim loses nothing (avoids griefing incentives). See open questions.
+  - **Revive here (M2, once wallets ship):** 1 Gem; full HP and EP at the same spot. Not allowed in boss arenas.
+- PvE death has no currency or Power penalty. Field PvP kills grant no progression at launch. The downed player returns to the village for free. Clan War uses its own arena respawn. [M6 PvP rules](../plans/2026-12-02-m6-mastery.md#3-decisions-made-in-this-plan)
 
 ## 5. Training ground (idle progression)
 
@@ -118,7 +120,7 @@ CREATE INDEX characters_power_idx ON characters (power DESC);  -- rankings
 ```
 
 **Saving:** the zone actor owns live HP/EP/Power/Potential. It sends a `Checkpoint` snapshot to a save worker every 60 s and on leave.
-The save is an idempotent `UPDATE ... WHERE id = $1`, so a crash loses at most 60 s of progress.
+An unconditional update can overwrite a newer checkpoint when two saves finish out of order. The zone assigns a monotonically increasing revision to each snapshot, continues from the persisted revision on login and the save worker writes only if the stored revision is older. Test revisions 41 and 42 by completing 42 first, then replaying 41. A reconnect must load 42. The 60 s interval is a target for healthy storage. Measure the age of the last successful write during a database outage.
 
 ## 7. Balance targets (for tuning)
 
@@ -126,6 +128,8 @@ The save is an idempotent `UPDATE ... WHERE id = $1`, so a crash loses at most 6
 - Ember Wastes gate (1.5M) is reached after about 4 hours of play.
 - At equal Power, a Warrior kills a same-tier mob about 10% faster; a Sage survives about 20% longer.
 - A balance simulator (`servers/cmd/balancesim`, M1) replays the formulas over a scripted session and prints time-to-rank.
+
+For each race, run the same route and equipment budget with a fixed seed. Record time fighting, travelling and recovering separately, gains per minute, and minutes until the next affordable upgrade. Compare these with a first-time player's route. For example, if both runs kill at the target rate but only the playtest misses Adept I, inspect time spent finding targets before raising every mob reward. Schreiber's cost-curve method relates the cost of an upgrade to the benefit it buys. The 45-minute target belongs to Kirito and needs playtest evidence. [Game Balance Concepts, Level 3](https://gamebalanceconcepts.wordpress.com/2010/07/21/level-3-transitive-mechanics-and-cost-curves/)
 
 ## 8. Protocol additions
 
@@ -146,6 +150,4 @@ The save is an idempotent `UPDATE ... WHERE id = $1`, so a crash loses at most 6
 
 ## 10. Open questions
 
-- PvP death penalty: none (proposal) or a small Gold loss?
-- Should Crit be trainable at all, or only from gear? Proposal: trainable up to 100‰.
-- Should players be able to reset stats (refund Potential)? Proposal: once for free, later for Gems.
+M1 allows training up to 100‰ base Crit. M6 specifies free village return after field PvP. M7 adds the Renewal wish. A separate first-free or Gem-priced reset still needs a product decision. [Decision checklist](../plans/2026-12-02-decision-checklist.md#m7-companions-and-bosses)
