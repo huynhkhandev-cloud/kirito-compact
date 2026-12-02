@@ -114,6 +114,9 @@ Two developers can work on M8a and M8b concurrently. The documented upgrade path
 | D26 | **Backups.** A compose `backup` profile runs `pg_dump -Fc` daily into a mounted volume and keeps 7 copies. `make restore-drill` restores the newest copy into a disposable Postgres container, runs `gameserver audit`, compares samples, and prints backup age and restore time | [08 §7](../game-design/08-liveops-and-meta.md#7-telemetry-and-operations) |
 | D27 | **Migrations.** M8a ships `00010_endgame.sql`; M8b ships `00011_liveops.sql`. The roadmap slot `00010_liveops` is split accordingly | Each release migrates on its own |
 | D28 | **Estimate is 6 weeks**, up from 4: M8a about 3.5 weeks, M8b about 2.5 weeks. Run in parallel by two people, the calendar time is about 3.5 weeks | The roadmap line held 12 systems; deferrals from M2–M7 add the Gem shop, moderation, account safety and Hollow Moon content |
+| D29 | **Tournament ties and no-shows.** A round tied on HP percentage and on damage goes to the higher seed (lower seed number, stored with the bracket). Both players disconnecting mid-round is a tie. A double no-show is a loss for both, and the next-round opponent advances by walkover; a match between two walkovers is also a walkover. If both finalists are absent, there is no champion and no hall-of-fame row that week, and both get the 3rd–4th place rewards. Every round result is written to `tournaments.bracket` before the next round starts, so a restart replays from the stored state | Every match ends in a bounded number of steps with a stored, repeatable result. Fixtures added to `bracket.json` and `round_result.json`. Decided in the [checklist](2026-12-02-decision-checklist.md#m8-endgame-and-operations) |
+| D30 | **Market fee rounding.** `fee = floor(price × 50 / 1000)`, seller receives `price − fee`, no minimum fee. Prices 1 / 19 / 20 / 21 / 2,000,000,000 give fees 0 / 0 / 1 / 1 / 100,000,000 and proceeds 1 / 19 / 19 / 20 / 1,900,000,000. Ledger: buyer −price, seller +proceeds, and a `market_fee` row only when the fee is above 0, so buyer debit = seller credit + fee. The listing form previews both numbers | One floor, exact integer ledger. Fixture `market_fee.json`. Decided in the [checklist](2026-12-02-decision-checklist.md#m8-endgame-and-operations) |
+| D31 | **Account deletion and restores.** Before removing a due account, the job: cancels its market listings; returns unclaimed player mail sent **to** it to the senders (`mail_return`) and deletes its system mail; leaves mail it **sent** claimable by the recipients (sender shown as "Deleted player"), and if such mail expires unclaimed its items and Gold are destroyed (`mail_orphan_expired`); hands over clan leadership (M5); sets `chat_reports.reporter_id`/`reported_id` to NULL and replaces its name in report context with `[deleted]`; deletes its `ranking_positions`, `refine_log` and `events_analytics` rows; sets `hall_of_fame.champion_name` to "Deleted player" and `champion_id` to NULL. Kept with only the random character UUID: ledger, trades, boss run credit and weekly standings (rendered as "Deleted player"). `admin_audit` is kept. Each completed deletion appends `{account_id, character_ids, at}` to `deletions.jsonl` on the backup volume, outside the database dump. After any restore, maintenance mode stays on until `gameserver deletions reapply --file deletions.jsonl` has run | No identifying data survives in rows that keep the UUID; a restored backup cannot bring a deleted player back. The restore drill covers it (B9). Decided in the [checklist](2026-12-02-decision-checklist.md#m8-endgame-and-operations) |
 
 ## 4. Content and data files
 
@@ -134,10 +137,10 @@ Two developers can work on M8a and M8b concurrently. The documented upgrade path
 |---|---|
 | `refine.json` (vectors) | Level, roll, charm → result level, costs; per-level stat bonus |
 | `infuse.json` | Socket counts, insert, remove, combine; stat totals |
-| `market_fee.json` | Price → seller proceeds and fee, including 1 Gold and 2B Gold |
+| `market_fee.json` | Price → seller proceeds and fee (D30): 1, 19, 20, 21 and 2B Gold |
 | `ranking_ties.json` | Equal Power across page boundaries → positions |
-| `bracket.json` | Sign-up lists → seeded brackets with byes for 2–64 players |
-| `round_result.json` | HP, damage, timer → round winner |
+| `bracket.json` | Sign-up lists → seeded brackets with byes for 2–64 players; double no-shows and walkover chains (D29); replay from stored state |
+| `round_result.json` | HP, damage, timer → round winner; a perfect tie goes to the higher seed (D29) |
 
 ## 5. Protocol changes
 
@@ -397,9 +400,9 @@ Same rules as earlier milestones: TDD, one commit per task, done only when the c
 | B4 | Sanctions, notices, report page | Ban, mute and kick tests; page renders reports and flags |
 | B5 | Gift codes | `TestGiftCodeRace` |
 | B6 | Maintenance mode | Countdown and shutdown test |
-| B7 | Account safety and deletion job | Session revocation and deletion tests with the fake clock |
+| B7 | Account safety and deletion job (D31) | Session revocation and deletion tests with the fake clock; each D31 disposition checked for the deleted player and for the other mail participant |
 | B8 | Nightly audit job and analytics flags | Planted faults raise the metric; seeded bot sessions get flags |
-| B9 | Backup profile and `make restore-drill` | Drill passes; values recorded in §11 |
+| B9 | Backup profile, `make restore-drill`, `gameserver deletions reapply` (D31) | Drill passes; a backup taken before a deletion, once restored and reapplied, no longer contains the deleted player; values recorded in §11 |
 | B10 | Client: account window, notices, redeem code, play-time reminder | Checklist items 7–10 |
 | B11 | Launch load test (500 bots, 30 min) | Values in §11 meet the DoD |
 

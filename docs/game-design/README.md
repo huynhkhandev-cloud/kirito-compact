@@ -3,7 +3,7 @@
 > Status: Draft v1 (2026-12-02)
 > Scope: the full feature set of a classic 2D side-view martial-arts MMORPG, rebuilt as an original game.
 > Roadmap: [../plans/2026-12-02-feature-roadmap.md](../plans/2026-12-02-feature-roadmap.md)
-> Decision checklist: [remaining questions by milestone](../plans/2026-12-02-decision-checklist.md)
+> Decision checklist: [decisions by milestone](../plans/2026-12-02-decision-checklist.md)
 > Architecture baseline: [../plans/2026-12-02-codebase-scaffold.md](../plans/2026-12-02-codebase-scaffold.md)
 
 ## 1. What we are building

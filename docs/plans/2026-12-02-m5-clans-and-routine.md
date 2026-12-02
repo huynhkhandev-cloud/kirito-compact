@@ -78,6 +78,8 @@
 | D21 | **Migrations.** M5 ships two migrations: `00006_clans.sql` and `00007_daily.sql`. M6 uses 00008 for PvP, M7 uses 00009 for companions, and M8 uses 00010–00011 | The [roadmap §3.4](2026-12-02-feature-roadmap.md#34-migration-sequence) records the calendar and achievements in M5 and administration in M8b |
 | D22 | Envelope fields follow M4 D20: one `ClanAction` field with an inner `oneof` (76), daily tasks in the quests range (65), and calendar, achievements and titles in the meta range (102–104) | Saves the 70–89 range for later clan events |
 | D23 | Estimate stays at **2.5 weeks**. Clan War and Clan Boss are out; the clan hall and Trial are in | Moves balance out |
+| D24 | **Focus Training** (moved from M3). Map 98 "Training Grounds" is a private instance (owner type account) entered from the Crossroads trainer. It holds a training dummy (D11) scaled to the player (level factor 1000). Starting Focus Training makes the character attack the dummy automatically with basic attacks; each hit gives 50% of the gain the same damage would give on a reference mob at the player's Power. It runs only while connected, stops on any player input, on disconnect, and when the day's total reaches 2 hours (server day, D1; stored in `daily_tasks` as `focus_seconds`). No offline gains | [02 §5](../game-design/02-characters-and-progression.md#5-training-ground-idle-progression); reuses the dummy and instances. About 2 days of work, inside the 2.5-week estimate. Decided in the [checklist](2026-12-02-decision-checklist.md#m3-quests-and-travel) |
+| D25 | **Seven-day Warp Stone fixture** (`warp_supply.json`, supply rules in [M3 D19](2026-12-02-m3-the-path.md#3-decisions-made-in-this-plan)). Start with 4 stones after chapter 1. Day 1: warp succeeds → 3. Day 2: warp to a full destination fails and refunds → 3. Day 3: calendar → 4. Day 4: buy 1 for 2,000 Gold → 5. Day 5: warp → 4. Day 6: calendar → 6. Day 7: warp → 5. Ledger rows match every step | Closes the travel supply question with a testable sequence |
 
 ## 4. Content and data files
 
@@ -336,6 +338,7 @@ CREATE TABLE daily_tasks (
   character_id uuid PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
   day date NOT NULL, done smallint NOT NULL DEFAULT 0, used smallint NOT NULL DEFAULT 0,
   extra smallint NOT NULL DEFAULT 0, chests_mask smallint NOT NULL DEFAULT 0,
+  focus_seconds integer NOT NULL DEFAULT 0,      -- D24, valid when day = today
   current jsonb                                  -- {instance, difficulty, mob, map, target, deadline}
 );
 CREATE TABLE login_calendar (
@@ -430,6 +433,7 @@ Same rules as earlier milestones: TDD, one commit per task, done only when the c
 | E2 | Daily task board on the quest engine | e2e 3 tasks (DoD) |
 | E3 | Login calendar | Calendar test (DoD); full bag falls back to system mail |
 | E4 | `RankReached` event, achievements, titles | Achievement DoD item; title visible to another client |
+| E5 | Focus Training (D24) and the `warp_supply.json` fixture (D25) | Gains are 50% of the reference hit; any input stops; the 2-hour daily cap holds across reconnects; the seven-day fixture passes |
 
 ### Phase G — Transport
 

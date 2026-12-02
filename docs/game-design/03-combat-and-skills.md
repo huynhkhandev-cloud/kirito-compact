@@ -169,4 +169,4 @@ Dead ──(respawn_s from map spawn)──► Idle at a random spawn point
 
 ## 13. Open questions
 
-M1 ships hold-to-repeat. A persistent mobile toggle and whether players should physically block one another are interaction decisions for the first playtest. [Decision checklist](../plans/2026-12-02-decision-checklist.md#m1-combat-and-protocol)
+Decided: the attack button has hold-to-repeat plus a persistent Auto toggle with fixed stop conditions, and entities do not collide in v1 ([M1 D14](../plans/2026-12-02-m1-hunt-and-grow.md#3-decisions-made-in-this-plan), [decision checklist](../plans/2026-12-02-decision-checklist.md#m1-combat-and-protocol)).
