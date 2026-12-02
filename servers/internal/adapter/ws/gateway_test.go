@@ -170,6 +170,36 @@ func TestTwoPlayersSeeEachOther(t *testing.T) {
 	}
 }
 
+// Regression: ISSUE-001 — logging in from a second device put the same character in the world twice.
+// Found by /qa on 2026-12-02
+// Report: .gstack/qa-reports/qa-report-gameserver-2026-12-02.md
+func TestSecondSessionCannotEnterSameCharacter(t *testing.T) {
+	srv, _ := newTestServer(t)
+	first, second := dial(t, srv), dial(t, srv)
+	first.login("alice")
+	first.enter()
+	second.login("alice")
+	second.send(&pb.ClientMessage{Payload: &pb.ClientMessage_EnterWorld{EnterWorld: &pb.EnterWorldRequest{}}})
+	got := second.recvUntil(func(*pb.ServerMessage) bool { return true })
+	if got.GetError().GetCode() != pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS {
+		t.Fatalf("second session got %v, want ALREADY_EXISTS", got)
+	}
+	// Once the first session disconnects, the second one may enter.
+	_ = first.conn.Close(websocket.StatusNormalClosure, "")
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		second.send(&pb.ClientMessage{Payload: &pb.ClientMessage_EnterWorld{EnterWorld: &pb.EnterWorldRequest{}}})
+		m := second.recvUntil(func(m *pb.ServerMessage) bool { return m.GetError() != nil || m.GetWorldSnapshot() != nil })
+		if m.GetWorldSnapshot() != nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("still rejected after first session closed: %v", m)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 func TestPingAndProtocolErrors(t *testing.T) {
 	srv, _ := newTestServer(t)
 	c := dial(t, srv)
@@ -288,6 +318,7 @@ func TestMapperEdgeCases(t *testing.T) {
 		auth.ErrRateLimited:    pb.ErrorCode_ERROR_CODE_RATE_LIMITED,
 		auth.ErrAlreadyExists:  pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS,
 		zone.ErrZoneFull:       pb.ErrorCode_ERROR_CODE_ZONE_FULL,
+		play.ErrAlreadyOnline:  pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS,
 		zone.ErrBusy:           pb.ErrorCode_ERROR_CODE_SERVER_BUSY,
 		errors.New("surprise"): pb.ErrorCode_ERROR_CODE_INTERNAL,
 	}

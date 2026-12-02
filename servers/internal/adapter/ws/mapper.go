@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"kirito/servers/internal/app/auth"
+	"kirito/servers/internal/app/play"
 	"kirito/servers/internal/app/zone"
 	"kirito/servers/internal/gen/pb"
 )
@@ -59,6 +60,8 @@ func appErrorToPB(err error) (code pb.ErrorCode, msg string, ok bool) {
 		return pb.ErrorCode_ERROR_CODE_RATE_LIMITED, err.Error(), true
 	case errors.Is(err, auth.ErrAlreadyExists):
 		return pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, err.Error(), true
+	case errors.Is(err, play.ErrAlreadyOnline):
+		return pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "character is already in the world", true
 	case errors.Is(err, zone.ErrZoneFull):
 		return pb.ErrorCode_ERROR_CODE_ZONE_FULL, "all zones of this map are full", true
 	case errors.Is(err, zone.ErrBusy):

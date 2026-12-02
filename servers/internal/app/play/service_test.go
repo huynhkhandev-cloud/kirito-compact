@@ -83,7 +83,7 @@ func TestEnterMoveLeave(t *testing.T) {
 }
 
 func TestEnterErrors(t *testing.T) {
-	svc, _, acc := setup(t)
+	svc, repo, acc := setup(t)
 	ctx := context.Background()
 	if _, err := svc.EnterWorld(ctx, 1, uuid.New(), 0, &sink{}); !errors.Is(err, apperr.ErrNotFound) {
 		t.Errorf("unknown account err = %v", err)
@@ -91,9 +91,57 @@ func TestEnterErrors(t *testing.T) {
 	if _, err := svc.EnterWorld(ctx, 1, acc, 1, &sink{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.EnterWorld(ctx, 2, acc, 1, &sink{}); !errors.Is(err, zone.ErrZoneFull) {
+	other := addChar(repo, "Beta")
+	if _, err := svc.EnterWorld(ctx, 2, other, 1, &sink{}); !errors.Is(err, zone.ErrZoneFull) {
 		t.Errorf("full err = %v", err)
 	}
+	// A failed join must not leave the account marked online.
+	if _, err := svc.EnterWorld(ctx, 3, other, 1, &sink{}); !errors.Is(err, zone.ErrZoneFull) {
+		t.Errorf("retry after full err = %v, want ErrZoneFull (not ErrAlreadyOnline)", err)
+	}
+}
+
+// Regression: ISSUE-001 — the same account could enter the world from two sessions at once.
+// Found by /qa on 2026-12-02
+// Report: .gstack/qa-reports/qa-report-gameserver-2026-12-02.md
+func TestEnterSameAccountTwiceRejected(t *testing.T) {
+	svc, _, acc := setup(t)
+	ctx := context.Background()
+	p, err := svc.EnterWorld(ctx, 1, acc, 0, &sink{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.EnterWorld(ctx, 2, acc, 0, &sink{}); !errors.Is(err, ErrAlreadyOnline) {
+		t.Fatalf("second enter err = %v, want ErrAlreadyOnline", err)
+	}
+	if err := svc.LeaveWorld(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	// After leaving, the account can enter again.
+	if _, err := svc.EnterWorld(ctx, 3, acc, 0, &sink{}); err != nil {
+		t.Errorf("re-enter after leave err = %v", err)
+	}
+}
+
+func TestLeaveReleasesAccountEvenWhenSaveFails(t *testing.T) {
+	svc, repo, acc := setup(t)
+	ctx := context.Background()
+	p, err := svc.EnterWorld(ctx, 1, acc, 0, &sink{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.saveErr = errors.New("db down")
+	_ = svc.LeaveWorld(ctx, p)
+	repo.saveErr = nil
+	if _, err := svc.EnterWorld(ctx, 2, acc, 0, &sink{}); err != nil {
+		t.Errorf("account stuck online after failed save: %v", err)
+	}
+}
+
+func addChar(repo *fakeRepo, name string) uuid.UUID {
+	id := uuid.New()
+	repo.chars[id] = character.Character{ID: uuid.New(), AccountID: id, Name: character.Name(name), Race: 1, MapID: 1}
+	return id
 }
 
 func TestLeaveSaveFailure(t *testing.T) {
