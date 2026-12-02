@@ -220,4 +220,4 @@ Limits: bound items and Gems cannot be traded; at most 10 items and 2B Gold per 
 
 ## 15. Open questions
 
-M2 uses shared drops with a 15-second owner window. Whether repair costs would improve the economy still needs a source-and-sink comparison. [Decision checklist](../plans/2026-12-02-decision-checklist.md#m2-items-and-currency)
+M2 uses shared drops with a 15-second owner window. Decided: no durability or repair in v1; sink prices are tuned against a measured guard (sinks ≥ 70% of sources at Vanguard and above, binding from M8a) ([M2 D15](../plans/2026-12-02-m2-gear-up.md#3-decisions-made-in-this-plan)). The market fee is floored once ([M8 D30](../plans/2026-12-02-m8-live-service.md#31-m8a)).

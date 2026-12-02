@@ -150,4 +150,4 @@ For each race, run the same route and equipment budget with a fixed seed. Record
 
 ## 10. Open questions
 
-M1 allows training up to 100‰ base Crit. M6 specifies free village return after field PvP. M7 adds the Renewal wish. A separate first-free or Gem-priced reset still needs a product decision. [Decision checklist](../plans/2026-12-02-decision-checklist.md#m7-companions-and-bosses)
+M1 allows training up to 100‰ base Crit. M6 specifies free village return after field PvP. Stat resets are decided: one free reset per character plus the Renewal wish, refunded on the current training curve, with no Gem-priced reset in v1 ([M7 D26](../plans/2026-12-02-m7-companions-and-legends.md#3-decisions-made-in-this-plan)). Focus Training ships in M5 ([M5 D24](../plans/2026-12-02-m5-clans-and-routine.md#3-decisions-made-in-this-plan)).

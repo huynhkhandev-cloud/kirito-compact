@@ -45,7 +45,7 @@ The loader checks that every reference exists, the chain has no cycles, and ever
 | 3 | Adept I | Verdant Isles | Skill books and levels; the realm boss opens the Ember Wastes |
 | 4 | Adept III | Ember Wastes | Clans and trading. The Refine tutorial arrives as an M8a side quest |
 | 5 | Vanguard I | Ember Wastes | The race Awakening trial |
-| 6 | Vanguard II | Azure Peaks | Apprentice quest: recruit and train a companion |
+| 6 | Vanguard III | Azure Peaks | Apprentice quest: recruit and train a companion (offered at 40M, the Azure gate value; [M6 D26](../plans/2026-12-02-m6-mastery.md#3-decisions-made-in-this-plan)) |
 | 7 | Master I | Azure Peaks | Star Relics and the Oracle |
 | 8 | Master III | Hollow Moon | Endgame bosses. Primal Fury tiers already unlock by rank from M6 |
 

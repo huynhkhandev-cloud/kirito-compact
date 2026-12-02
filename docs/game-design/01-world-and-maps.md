@@ -127,4 +127,4 @@ At a cell boundary, take the difference between the old and new sets of visible 
 
 ## 10. Open questions
 
-M6 uses flagged Ember fields, with towns safe and free PvP in Clan War. M8a adds free PvP in Hollow Moon fields. M3 spends a Warp Stone per successful waystone trip. The open travel question is how often a player should receive free stones. [Decision checklist](../plans/2026-12-02-decision-checklist.md#m3-quests-and-travel)
+M6 uses flagged Ember fields, with towns safe and free PvP in Clan War. M8a adds free PvP in Hollow Moon fields. M3 spends a Warp Stone per successful waystone trip. Supply is decided: 5 from chapter 1, 2,000 Gold in hub shops, and 1 + 2 per week from the login calendar, with no free daily stone ([M3 D19](../plans/2026-12-02-m3-the-path.md#3-decisions-made-in-this-plan)).

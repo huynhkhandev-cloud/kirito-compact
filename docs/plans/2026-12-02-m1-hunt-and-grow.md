@@ -55,7 +55,7 @@ per-session combat rate limit · Prometheus metrics on the internal port · comb
 | Content hash download | 08 §1 | M3 | Nothing localizable ships before quests and dialogue. `content_hash` is sent but ignored |
 | Skills other than the basic attack, skill bar | 03 §4–5 | M3 | Needs Skill Books (items) |
 | Drops and kill credit | 03 §8–9 | M2 | Needs items. M1 grants gains per hit only |
-| Training Ground, Focus Training | 02 §5 | M3 candidate | [M3 scope decision](2026-12-02-decision-checklist.md#m3-quests-and-travel) |
+| Training Ground, Focus Training | 02 §5 | M5 | [M5 D24](2026-12-02-m5-clans-and-routine.md#3-decisions-made-in-this-plan), decided in the [checklist](2026-12-02-decision-checklist.md#m3-quests-and-travel) |
 | Effects (stun, shield, …), PvP | 03 §6, §10 | M6 | Shield absorption is still coded and vector-tested in `domain/combat`, so the formula is fixed early |
 
 ## 3. Decisions made in this plan
@@ -77,6 +77,9 @@ These resolve conflicts or gaps found while reviewing the design docs against th
 | D11 | Metrics use `github.com/prometheus/client_golang` on `INTERNAL_ADDR` (default `:9090`). The port is not published in compose | [08 §7](../game-design/08-liveops-and-meta.md#7-telemetry-and-operations) |
 | D12 | The combat rate limit is a token bucket of 20/s, burst 5, per session. It is checked before a command enters the zone inbox and comes on top of the existing 60 msg/s cap. Over the limit, the client gets `RATE_LIMITED` and stays connected | [README §5](../game-design/README.md#5-cross-cutting-rules-for-every-feature) |
 | D13 | Remote players are not shown as "downed" through a new message. `EntityState.hp_pct = 0` plus `CombatEvent.death` carries it | Fewer messages; one rule for players and mobs |
+| D14 | **Touch attack input.** The attack button has hold-to-repeat and a persistent **Auto** toggle (off by default). Either mode stops on: releasing the button (hold mode), turning Auto off, target death or despawn, the target moving beyond skill range + 48 px, the app losing focus (`NOTIFICATION_APPLICATION_FOCUS_OUT`), any transfer (portal, zone switch, revive, which also clears the target), being downed, and opening a modal window (dialogue, shop, storage, trade). Moving does not stop it, and there is no auto-chase. Stopping drops only the client's queued next request; a request already sent is settled by the server cooldown. Entities keep pass-through movement (no collisions) in v1 | [03 §13 proposal](../game-design/03-combat-and-skills.md#13-open-questions); client-only, so the server rules and cooldown checks stay as they are. Decided in the [checklist](2026-12-02-decision-checklist.md#m1-combat-and-protocol) |
+| D15 | **Schema layout rules.** v1 keeps **one schema file**, `proto/kirito/v1/protocol.proto`, with comment headers per field range. No `import` of other `.proto` files: godobuf 0.7.0 resolves an import relative to the importing file's folder (`parser.gd`, candidate paths), while buf resolves it from the module root, so no single path works for both. No proto3 `optional` on scalars: godobuf setters do not mark a scalar as filled, so an explicit 0 is never encoded and `has_x()` is always true. Where "absent" must differ from 0, use a one-field wrapper message (`U32Value`, `U64Value`), whose presence godobuf tracks. Every other scalar treats 0 as its default. The M0 decoder skips unknown fields (`skip_unknown_field` in the generated runtime); legacy mapping (D8) stays as designed | Read from the vendored godobuf 0.7.0 source in `app/addons/godobuf`; A1 turns into a regression fixture instead of a spike. Decided in the [checklist](2026-12-02-decision-checklist.md#m1-combat-and-protocol) |
+| D16 | **Uncertain transfer commit.** The `characters` row (`map_id`, `save_rev`) is the authority. While a commit result is unknown, neither the frozen source entity nor the destination's committing reservation accepts movement, and the session epoch does not advance. The coordinator re-reads the row with backoff for up to 30 s: `save_rev = rev + 1` means committed (destination `Commit`, source `Retire`); `save_rev = rev` means rolled back (destination `Cancel`, source unfreezes). If the row cannot be read within 30 s, the session is closed, the destination slot is released and the source entity is removed without a checkpoint; the reconnect loads from the row. At every moment at most one zone accepts movement for the character | Closes the transfer question with one rule and a bounded wait. Decided in the [checklist](2026-12-02-decision-checklist.md#m1-combat-and-protocol) |
 
 ## 4. Content and data files
 
@@ -203,13 +206,15 @@ message Revive { ReviveMode mode = 1; }
 message CharacterInfo { Race race = 1; uint64 power = 2; uint64 potential = 3; string rank = 4;
                         Stats base = 5; Stats derived = 6; uint64 hp = 7; uint64 ep = 8; }
 message Stats { uint64 hp_max = 1; uint64 ep_max = 2; uint64 atk = 3; uint64 def = 4; uint32 crit = 5; uint32 crit_dmg = 6; uint32 speed = 7; }
-message StatsChanged { optional uint64 power = 1; optional uint64 potential = 2; optional string rank = 3;
-                       Stats base = 4; Stats derived = 5; optional uint64 hp = 6; optional uint64 ep = 7; }
+message StatsChanged { uint64 power = 1; uint64 potential = 2; string rank = 3;   // always the full set (D15)
+                       Stats base = 4; Stats derived = 5; uint64 hp = 6; uint64 ep = 7; }
+message U32Value { uint32 v = 1; }   // presence wrappers (D15)
+message U64Value { uint64 v = 1; }
 message Downed { uint32 by_id = 1; repeated ReviveMode options = 2; }
 
 // Extensions of existing messages (new field numbers only)
 // EntitySpawned: EntityKind kind = 6; uint32 template_id = 7; uint32 hp_pct = 8; string rank = 9;
-// EntityState:   optional uint32 hp_pct = 4;      // optional, so "0 = downed" differs from "unchanged"
+// EntityState:   U32Value hp_pct = 4;             // wrapper (D15): absent = unchanged, v = 0 = downed
 // StateDelta:    repeated CombatEvent combat = 4;
 message CombatEvent { oneof event {
   Cast cast = 1; Damage damage = 2; Death death = 3; Respawn respawn = 4; } }
@@ -448,7 +453,7 @@ Each task lists what "done" means.
 
 | # | Task | Done when |
 |---|---|---|
-| A1 | Spike: godobuf `import` and `optional` support on a two-file schema; whether the M0 decoder skips unknown fields | Compare with the M0 schema using Buf FILE checks and exchange a message containing the imported type through Go and the generated GDScript. Record results in §12; if unknown fields are skipped, legacy mapping (D8) may be reduced to omitting new messages only |
+| A1 | Regression fixtures for D15: a wrapper field absent vs. `v = 0` round-trips through Go and GDScript; the saved M0 decoder parses a message carrying unknown fields | Fixture tests pass on both sides; Buf FILE checks against the M0 schema pass |
 | A2 | Add the §5 messages and enums; `make gen` | Go and GDScript code generated; `make gen` is reproducible |
 | A3 | New protocol fixtures and tests on both sides; old fixtures still decode | `protocol_fixtures_test.go` and `test_protocol.gd` pass |
 
@@ -504,7 +509,7 @@ Each task lists what "done" means.
 | # | Task | Done when |
 |---|---|---|
 | G1 | Zone `Reserve` / `Commit` / `Cancel` / `Handoff` / `Retire` and reservation expiry | Zone tests per step; capacity counts reservations |
-| G2 | `play.Service.Transfer` with epoch, idempotent request IDs and the account lock | App tests: full destination; power gate; DB failure rolls back; repeat request; a leave during a transfer |
+| G2 | `play.Service.Transfer` with epoch, idempotent request IDs and the account lock | App tests: full destination; power gate; DB failure rolls back; repeat request; a leave during a transfer; D16 with a destination write delayed past the 5 s hold and its reply lost, once committed and once rolled back, each leaving exactly one zone that accepts movement and a matching reconnect snapshot |
 | G3 | Portal use, zone switch (cooldown, out-of-combat check), village revive through the transfer | Tests per path |
 | G4 | Per-race starting village (D7) | A new Sage starts in map 2; an unknown saved map falls back to the start map |
 
