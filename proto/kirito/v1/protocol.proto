@@ -1,0 +1,138 @@
+// Wire protocol between game clients and the game server.
+// Transport: binary WebSocket frames; one ClientMessage/ServerMessage per frame.
+syntax = "proto3";
+
+package kirito.v1;
+
+option go_package = "kirito/servers/internal/gen/pb;pb";
+
+// ---------- envelopes ----------
+
+message ClientMessage {
+  // Client request id, echoed back as ServerMessage.ack_seq.
+  uint32 seq = 1;
+  oneof payload {
+    RegisterRequest register = 10;
+    LoginRequest login = 11;
+    EnterWorldRequest enter_world = 12;
+    MoveInput move = 13;
+    Ping ping = 14;
+  }
+}
+
+message ServerMessage {
+  // The ClientMessage.seq this answers; 0 for server pushes.
+  uint32 ack_seq = 1;
+  oneof payload {
+    AuthResult auth_result = 10;
+    WorldSnapshot world_snapshot = 11;
+    EntitySpawned entity_spawned = 12;
+    EntityDespawned entity_despawned = 13;
+    StateDelta state_delta = 14;
+    Pong pong = 15;
+    ErrorInfo error = 16;
+  }
+}
+
+// ---------- auth ----------
+
+message RegisterRequest {
+  string username = 1;
+  string password = 2;
+  string character_name = 3;
+  Race race = 4;
+}
+
+message LoginRequest {
+  string username = 1;
+  string password = 2;
+}
+
+message AuthResult {
+  string session_token = 1;
+  string character_name = 2;
+}
+
+// ---------- world ----------
+
+message EnterWorldRequest {
+  // 0 = the character's last saved map.
+  uint32 map_id = 1;
+}
+
+message MoveInput {
+  uint32 input_seq = 1;
+  // Direction components in [-127, 127]; (0,0) stops.
+  sint32 dir_x = 2;
+  sint32 dir_y = 3;
+}
+
+message EntityState {
+  uint32 id = 1;
+  sint32 x = 2;
+  sint32 y = 3;
+}
+
+message EntitySpawned {
+  uint32 id = 1;
+  string name = 2;
+  Race race = 3;
+  sint32 x = 4;
+  sint32 y = 5;
+}
+
+message EntityDespawned {
+  uint32 id = 1;
+}
+
+message WorldSnapshot {
+  uint32 map_id = 1;
+  uint32 zone = 2;
+  uint32 self_id = 3;
+  sint32 width = 4;
+  sint32 height = 5;
+  repeated EntitySpawned entities = 6;
+  uint32 tick = 7;
+}
+
+message StateDelta {
+  uint32 tick = 1;
+  // Last MoveInput.input_seq the server applied for the receiving player.
+  uint32 last_input_seq = 2;
+  repeated EntityState entities = 3;
+}
+
+// ---------- misc ----------
+
+message Ping {
+  uint64 client_time_ms = 1;
+}
+
+message Pong {
+  uint64 client_time_ms = 1;
+  uint64 server_time_ms = 2;
+}
+
+enum Race {
+  RACE_UNSPECIFIED = 0;
+  RACE_HUMAN = 1;
+  RACE_SAGE = 2;
+  RACE_WARRIOR = 3;
+}
+
+message ErrorInfo {
+  ErrorCode code = 1;
+  string detail = 2;
+}
+
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  ERROR_CODE_INVALID_ARGUMENT = 1;
+  ERROR_CODE_UNAUTHENTICATED = 2;
+  ERROR_CODE_RATE_LIMITED = 3;
+  ERROR_CODE_ALREADY_EXISTS = 4;
+  ERROR_CODE_ZONE_FULL = 5;
+  ERROR_CODE_SERVER_BUSY = 6;
+  ERROR_CODE_INTERNAL = 7;
+  ERROR_CODE_INVALID_CREDENTIALS = 8;
+}

@@ -1,0 +1,38 @@
+version: "2"
+linters:
+  default: standard
+  enable:
+    - depguard
+    - errorlint
+    - gocritic
+    - misspell
+    - revive
+    - unconvert
+    - bodyclose
+    - noctx
+    - gosec
+  settings:
+    depguard:
+      rules:
+        domain:
+          files: ["**/internal/domain/**"]
+          allow: [$gostd, github.com/google/uuid, kirito/servers/internal/domain]
+        app:
+          files: ["**/internal/app/**"]
+          allow: [$gostd, github.com/google/uuid, kirito/servers/internal/domain, kirito/servers/internal/app]
+    gosec:
+      excludes:
+        - G115 # integer conversions are range-checked at the boundaries
+    revive:
+      rules:
+        - name: exported
+  exclusions:
+    generated: strict
+    rules:
+      - path: _test\.go
+        linters: [gosec, noctx, bodyclose]
+formatters:
+  enable: [gofmt, goimports]
+  settings:
+    goimports:
+      local-prefixes: [kirito/servers]

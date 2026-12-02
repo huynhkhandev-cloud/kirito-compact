@@ -1,0 +1,8 @@
+# Keep the build context tiny: only servers/, data/ and proto/ are needed.
+*
+!servers/
+!data/
+!proto/
+servers/**/*_test.go
+servers/test/
+servers/coverage.out

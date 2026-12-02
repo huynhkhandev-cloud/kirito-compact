@@ -1,0 +1,19 @@
+# Build output
+/build/
+coverage.out
+*.test
+
+# Secrets and local config
+.env
+*.keystore
+*.jks
+
+# Godot
+app/.godot/
+app/export_credentials.cfg
+*.import.tmp
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

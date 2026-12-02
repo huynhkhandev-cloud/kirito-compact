@@ -1,0 +1,13 @@
+{
+  "maps": [
+    {
+      "id": 1,
+      "name": "Starter Village",
+      "width": 2560,
+      "height": 720,
+      "spawn": { "x": 200, "y": 600 },
+      "zones": 3,
+      "capacity": 20
+    }
+  ]
+}
