@@ -219,6 +219,10 @@ func (s *session) authenticate(ctx context.Context, seq uint32, do func() (auth.
 }
 
 func (s *session) enterWorld(ctx context.Context, seq, mapID uint32) {
+	if s.state == stateInWorld {
+		s.reply(errorMsg(seq, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "already in the world"))
+		return
+	}
 	if s.state != stateAuthenticated {
 		s.reply(errorMsg(seq, pb.ErrorCode_ERROR_CODE_UNAUTHENTICATED, "log in first"))
 		return

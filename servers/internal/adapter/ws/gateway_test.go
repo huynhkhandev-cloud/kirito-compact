@@ -200,6 +200,21 @@ func TestSecondSessionCannotEnterSameCharacter(t *testing.T) {
 	}
 }
 
+// Regression: ISSUE-002 — a second EnterWorld from an in-world session answered UNAUTHENTICATED "log in first".
+// Found by /qa on 2026-12-02
+// Report: .gstack/qa-reports/qa-report-gameserver-2026-12-02.md
+func TestEnterWorldTwiceIsInvalidArgument(t *testing.T) {
+	srv, _ := newTestServer(t)
+	c := dial(t, srv)
+	c.login("alice")
+	c.enter()
+	c.send(&pb.ClientMessage{Payload: &pb.ClientMessage_EnterWorld{EnterWorld: &pb.EnterWorldRequest{}}})
+	got := c.recvUntil(func(m *pb.ServerMessage) bool { return m.GetError() != nil })
+	if got.GetError().GetCode() != pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT || got.GetAckSeq() != c.seq {
+		t.Errorf("got %v, want INVALID_ARGUMENT ack %d", got, c.seq)
+	}
+}
+
 func TestPingAndProtocolErrors(t *testing.T) {
 	srv, _ := newTestServer(t)
 	c := dial(t, srv)
