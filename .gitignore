@@ -17,3 +17,4 @@ app/export_credentials.cfg
 .DS_Store
 .idea/
 .vscode/
+.gstack
